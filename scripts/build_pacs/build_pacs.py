@@ -7,7 +7,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = Path(__file__).with_name("schema.sql")
 
 # Defaults: used if no flag is given

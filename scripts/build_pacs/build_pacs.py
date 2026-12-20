@@ -11,7 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = Path(__file__).with_name("schema.sql")
 
 # Defaults: used if no flag is given
-LUMIERE_ROOT = REPO_ROOT / "data" / ...
+LUMIERE_ROOT = REPO_ROOT / "data" / "lumiere" / "Imaging"
 PACS_ROOT = REPO_ROOT / "environment" / "pacs"
 
 def create_pacs(pacs_root: Path) -> sqlite3.Connection:

@@ -33,27 +33,30 @@ Dataclasses
 """
 @dataclass
 class TimePoint:
-    folder: Path
-    week: int
-    order_in_week: int
+    """Represents one LUMIERE timepoint folder"""
+    folder: Path # Path to folder containting the timepoint's files
+    week: int # Week number
+    order_in_week: int # Position of time point within the week
 
     @property
-    def name(self) -> str:
+    def name(self) -> str: # Enables access to timepoint's folder name as an attribute
         return self.folder.name
 
-    def sequence_paths(self) -> dict[str, Path]:
+    def sequence_paths(self) -> dict[str, Path]: # Returns the absolute paths for each sequence, in dictionary format
         return {seq: self.folder / rel for seq, rel in SEQUENCE_FILES.items()}
 
-    def is_complete(self) -> bool:
+    def is_complete(self) -> bool: # Checks if all expected sequence files exist and are regular files
         return all(p.is_file() for p in self.sequence_paths().values())
 
 """
 Reading LUMIERE
 """
 def find_patients(imaging_dir:Path) -> list[Path]:
+    """Goes through all folders in the Imaging directory and returns an ordered list of all absolute Paths it found to Patients"""
     return sorted(p for p in imaging_dir.iterdir() if p.is_dir() and p.name.startswith("Patient-"))
 
 def find_timepoints(patient_dir: Path) -> list[TimePoint]:
+    """Goes through all Patient's folders and returns an ordered list of all timepoints it found"""
     timepoints = []
     for folder in patient_dir.iterdir():
         if not folder.is_dir():
@@ -71,12 +74,22 @@ def find_timepoints(patient_dir: Path) -> list[TimePoint]:
 Writing the PACS
 """
 def create_pacs(pacs_root: Path) -> sqlite3.Connection:
-    """Start from an empty PACS every time, so rebuilds are reproducible."""
+    """Creates a fresh PACS (Picture Archiving and Communication System) environment"""
+    marker = pacs_root / ".pacs_marker"
+
     if pacs_root.exists():
-        if not (pacs_root / "pacs.db").exists(): # Check for pacs.db file
-            raise RuntimeError(f"{pacs_root} exists but isn't a PACS; not deleting it.")
+        if not marker.is_file():
+            raise RuntimeError(
+                f"{pacs_root} is not a recognized PACS; refusing to delete it."
+            )
+
+        if marker.read_text().strip() != "SYNTHETIC_PACS":
+            raise RuntimeError("Invalid PACS marker; refusing to delete.")
+
         shutil.rmtree(pacs_root)
+
     (pacs_root / "files").mkdir(parents=True)
+    (pacs_root / ".pacs_marker").write_text("SYNTHETIC_PACS")
 
     connection = sqlite3.connect(pacs_root / "pacs.db")
     connection.executescript(SCHEMA.read_text())
@@ -84,10 +97,19 @@ def create_pacs(pacs_root: Path) -> sqlite3.Connection:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build the synthetic PACS from LUMIERE.")
-    parser.add_argument("--lumiere", type=Path, default=LUMIERE_ROOT,
-                        help=f"LUMIERE Imaging folder (default: {LUMIERE_ROOT})")
-    parser.add_argument("--out", type=Path, default=PACS_ROOT,
-                        help=f"PACS root to (re)create (default: {PACS_ROOT})")
+    parser.add_argument(
+        "--lumiere",
+        type=Path,
+        default=LUMIERE_ROOT,
+        help=f"LUMIERE Imaging folder (default: {LUMIERE_ROOT})"
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=PACS_ROOT,
+        help=f"PACS root to (re)create (default: {PACS_ROOT})"
+    )
+
     return parser.parse_args()
 
 def main() -> None:

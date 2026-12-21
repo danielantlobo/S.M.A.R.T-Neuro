@@ -21,5 +21,3 @@ data/lumiere/
 │           └── HD-GLIO-AUTO-segmentation/
 └── *.csv            # demographics / completeness tables from the same collection
 ```
-
-

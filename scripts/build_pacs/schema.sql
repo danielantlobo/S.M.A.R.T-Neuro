@@ -31,7 +31,7 @@ CREATE TABLE series(
     series_description TEXT NOT NULL, -- (0008,103E) The sequence name the scanner writes
     modality TEXT NOT NULL, -- (0008,0060) 'MR'
     image_type TEXT NOT NULL CHECK (image_type IN ('ORIGINAL', 'DERIVED')),
-    source_series_uid TEXT REFERENCES series(series_instance_uid),
+    source_series_uid TEXT REFERENCES series(series_instance_uid), -- only for derived images
     file_path TEXT NOT NULL UNIQUE
 );
 

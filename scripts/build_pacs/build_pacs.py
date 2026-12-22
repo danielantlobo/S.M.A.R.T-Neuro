@@ -286,7 +286,6 @@ def main() -> None:
             identity = make_identity(patient_dir.name, demographics[patient_dir.name], args.seed)
             if identity.patient_id in gt_patients:
                 raise RuntimeError(f"Duplicate PatientID {identity.patient_id}; change SEED.")
-            gt_patients.add(identity.patient_id)
 
             insert_patient(connection, identity)
             gt_patients[identity.patient_id] = {"lumiere_patient": identity.lumiere_patient}

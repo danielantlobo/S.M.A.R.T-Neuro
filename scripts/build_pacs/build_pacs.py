@@ -229,6 +229,11 @@ def insert_series(conn: sqlite3.Connection, identity: Identity, study_uid: str,
     )
     return series_uid
 
+def write_ground_truth(seed: int, patients: dict, studies: dict, series: dict) -> None:
+    """Hidden answer key mapping the PACS back to LUMIERE. Never read by the platform."""
+    payload = {"seed": seed, "patients": patients, "studies": studies, "series": series}
+    (PACS_ROOT / "ground_truth.json").write_text(json.dumps(payload, indent=2))
+
 
 """
 Writing the PACS
@@ -272,18 +277,19 @@ def main() -> None:
     demographics = load_demographics(LUMIERE_ROOT.parent / DEMOGRAPHICS_FILE)
 
     print(f"Building with seed {args.seed}")
-    seen_ids = set()
+    gt_patients, gt_studies, gt_series = {}, {}, {}
 
     with connection:
         for patient_dir in find_patients(LUMIERE_ROOT):
             if patient_dir.name not in demographics:
                 raise RuntimeError(f"{patient_dir.name} is missing from {DEMOGRAPHICS_FILE}")
             identity = make_identity(patient_dir.name, demographics[patient_dir.name], args.seed)
-            if identity.patient_id in seen_ids:
+            if identity.patient_id in gt_patients:
                 raise RuntimeError(f"Duplicate PatientID {identity.patient_id}; change SEED.")
-            seen_ids.add(identity.patient_id)
+            gt_patients.add(identity.patient_id)
 
             insert_patient(connection, identity)
+            gt_patients[identity.patient_id] = {"lumiere_patient": identity.lumiere_patient}
             print(f"{identity.lumiere_patient} -> {identity.patient_id}  {identity.patient_name}  "
                   f"{identity.sex}  born {dicom_date(identity.birth_date)}")
 
@@ -292,12 +298,23 @@ def main() -> None:
                     print(f"  {tp.name:12} skipped (missing sequences)")
                     continue
                 study_uid = insert_study(connection, identity, tp, args.seed)
+                gt_studies[study_uid] = {
+                    "lumiere_patient": identity.lumiere_patient,
+                    "timepoint": tp.name,
+                }
                 for number, (sequence, description) in enumerate(SERIES_PROTOCOL, start=1):
-                    insert_series(connection, identity, study_uid, tp,
+                    series_uid = insert_series(connection, identity, study_uid, tp,
                                   sequence, description, number, args.seed)
-                    print(f"  {tp.name:12} -> study {dicom_date(study_date(identity, tp))}, "
-                          f"{len(SERIES_PROTOCOL)} series")
+                    gt_series[series_uid] = {
+                        "lumiere_patient": identity.lumiere_patient,
+                        "timepoint": tp.name,
+                        "sequence": sequence,
+                        "source_file": str(tp.sequence_paths()[sequence].relative_to(LUMIERE_ROOT)),
+                    }
+                print(f"  {tp.name:12} -> study {dicom_date(study_date(identity, tp))}, "
+                      f"{len(SERIES_PROTOCOL)} series")
 
+    write_ground_truth(args.seed, gt_patients, gt_studies, gt_series)
     connection.close()
     print(f"Empty PACS created at {PACS_ROOT}")
 

@@ -189,12 +189,25 @@ def make_uid(seed: int, *parts: str) -> str:
     name = "|".join([str(seed), *parts])
     return f"2.25.{uuid.uuid5(UID_NAMESPACE, name).int}"
 
+"""
+Filling the database
+"""
 def insert_patient(connection: sqlite3.Connection, identity: Identity) -> None:
     """One row in the patients table."""
     connection.execute(
         "INSERT INTO patients (patient_id, patient_name, birth_date, sex) VALUES (?, ?, ?, ?)",
         (identity.patient_id, identity.patient_name, dicom_date(identity.birth_date), identity.sex),
     )
+
+def insert_study(conn: sqlite3.Connection, identity: Identity, tp: TimePoint, seed: int) -> str:
+    """One row in the studies table. Returns the new StudyInstanceUID."""
+    study_uid = make_uid(seed, identity.lumiere_patient, tp.name)
+    conn.execute(
+        "INSERT INTO studies (study_instance_uid, patient_id, study_date, study_description) "
+        "VALUES (?, ?, ?, ?)",
+        (study_uid, identity.patient_id, dicom_date(study_date(identity, tp)), STUDY_DESCRIPTION),
+    )
+    return study_uid
 
 
 """
@@ -254,10 +267,13 @@ def main() -> None:
             print(f"{identity.lumiere_patient} -> {identity.patient_id}  {identity.patient_name}  "
                   f"{identity.sex}  born {dicom_date(identity.birth_date)}")
 
-
             for tp in find_timepoints(patient_dir):
-                status = "complete" if tp.is_complete() else "INCOMPLETE"
-                print(f"  {tp.name:12} -> StudyDate {dicom_date(study_date(identity, tp))}  {status}")
+                if not tp.is_complete():
+                    print(f"  {tp.name:12} skipped (missing sequences)")
+                    continue
+                insert_study(connection, identity, tp, args.seed)
+                print(f"  {tp.name:12} -> study {dicom_date(study_date(identity, tp))}")
+
 
     connection.close()
     print(f"Empty PACS created at {PACS_ROOT}")

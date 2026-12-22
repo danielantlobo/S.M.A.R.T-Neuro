@@ -8,6 +8,8 @@ import sqlite3
 import re
 import random
 import csv
+import json
+import uuid
 from datetime import date, timedelta
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +52,22 @@ GIVEN_NAMES = {
 
 SURNAMES = ["SILVA", "SANTOS", "FERREIRA", "PEREIRA", "OLIVEIRA", "COSTA", "RODRIGUES",
             "MARTINS", "SOUSA", "FERNANDES", "GONCALVES", "GOMES", "LOPES", "MARQUES", "ALVES"]
+
+# StudyDescription (0008,1030): the exam name, as the hospital's RIS would set it.
+STUDY_DESCRIPTION = "RM CRANIO-ENCEFALICA C/ CONTRASTE"
+
+# The four series of every study, in acquisition order.
+# Position in the list -> SeriesNumber (0020,0011): 1, 2, 3, 4.
+# (LUMIERE sequence, SeriesDescription (0008,103E) as the scanner writes it)
+SERIES_PROTOCOL = [
+    ("T1",    "AX T1 PRE"),
+    ("T2",    "AX T2"),
+    ("FLAIR", "AX FLAIR"),
+    ("CT1",   "AX T1 POST GAD"),
+]
+
+# Fixed namespace for deterministic UIDs (any constant UUID works; never change it).
+UID_NAMESPACE = uuid.UUID("6f1c9e2a-8b4d-4c3e-9a7f-2d5b8e1c0a93")
 
 """
 Dataclasses
@@ -165,6 +183,11 @@ def make_identity(lumiere_patient: str, demo: Demographics, seed: int) -> Identi
         birth_date=birth_date,
         baseline=baseline,
     )
+
+def make_uid(seed: int, *parts: str) -> str:
+    """Deterministic DICOM UID: the same seed and parts give the same UID on every build."""
+    name = "|".join([str(seed), *parts])
+    return f"2.25.{uuid.uuid5(UID_NAMESPACE, name).int}"
 
 
 """

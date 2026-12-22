@@ -143,9 +143,9 @@ def years_before(d: date, years: int) -> date:
     except ValueError:
         return d.replace(year=d.year - years, day=28)
 
-def make_identity(lumiere_patient: str, demo: Demographics) -> Identity:
+def make_identity(lumiere_patient: str, demo: Demographics, seed: int) -> Identity:
     """A made-up identity for one LUMIERE patient, with their real sex and age."""
-    rng = random.Random(f"{SEED}-{lumiere_patient}")
+    rng = random.Random(f"{seed}-{lumiere_patient}")
 
     given = rng.choice(GIVEN_NAMES[demo.sex])
     surname1, surname2 = rng.sample(SURNAMES, 2)
@@ -194,35 +194,28 @@ def create_pacs(pacs_root: Path) -> sqlite3.Connection:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build the PACS from LUMIERE.")
-    parser.add_argument(
-        "--lumiere",
-        type=Path,
-        default=LUMIERE_ROOT,
-        help=f"LUMIERE Imaging folder (default: {LUMIERE_ROOT})"
-    )
-    parser.add_argument(
-        "--out",
-        type=Path,
-        default=PACS_ROOT,
-        help=f"PACS root to (re)create (default: {PACS_ROOT})"
-    )
+    parser.add_argument("--seed", type=int, default=SEED,
+                        help=f"seed for the synthetic identities (default: {SEED})")
 
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    if not args.lumiere.is_dir():
-        raise SystemExit(f"LUMIERE folder not found: {args.lumiere}")
-    connection = create_pacs(args.out)
+    if not LUMIERE_ROOT.is_dir():
+        raise SystemExit(f"LUMIERE folder not found: {LUMIERE_ROOT}")
+    
+    connection = create_pacs(PACS_ROOT)
 
-    demographics = load_demographics(args.lumiere.parent / DEMOGRAPHICS_FILE)
+    demographics = load_demographics(LUMIERE_ROOT.parent / DEMOGRAPHICS_FILE)
 
+    print(f"Building with seed {args.seed}")
     seen_ids = set()
-    for patient_dir in find_patients(args.lumiere):
+
+    for patient_dir in find_patients(LUMIERE_ROOT):
         if patient_dir.name not in demographics:
             raise RuntimeError(f"{patient_dir.name} is missing from {DEMOGRAPHICS_FILE}")
-        identity = make_identity(patient_dir.name, demographics[patient_dir.name])
+        identity = make_identity(patient_dir.name, demographics[patient_dir.name], args.seed)
         if identity.patient_id in seen_ids:
             raise RuntimeError(f"Duplicate PatientID {identity.patient_id}; change SEED.")
         seen_ids.add(identity.patient_id)
@@ -234,7 +227,7 @@ def main() -> None:
             print(f"  {tp.name:12} -> StudyDate {dicom_date(study_date(identity, tp))}  {status}")
 
     connection.close()
-    print(f"Empty PACS created at {args.out}")
+    print(f"Empty PACS created at {PACS_ROOT}")
 
 if __name__ == "__main__":
     main()

@@ -209,6 +209,26 @@ def insert_study(conn: sqlite3.Connection, identity: Identity, tp: TimePoint, se
     )
     return study_uid
 
+def insert_series(conn: sqlite3.Connection, identity: Identity, study_uid: str,
+                  tp: TimePoint, sequence: str, description: str, number: int,
+                  seed: int) -> str:
+    """Copy one image into the PACS and add its row to the series table.
+    Returns the new SeriesInstanceUID."""
+    series_uid = make_uid(seed, identity.lumiere_patient, tp.name, sequence)
+    rel_path = Path("files") / identity.patient_id / study_uid / f"{series_uid}.nii.gz"
+
+    dest = PACS_ROOT / rel_path
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(tp.sequence_paths()[sequence], dest)
+
+    conn.execute(
+        "INSERT INTO series (series_instance_uid, study_instance_uid, series_number, "
+        "series_description, modality, image_type, source_series_uid, file_path) "
+        "VALUES (?, ?, ?, ?, 'MR', 'ORIGINAL', NULL, ?)",
+        (series_uid, study_uid, number, description, str(rel_path)),
+    )
+    return series_uid
+
 
 """
 Writing the PACS
@@ -271,9 +291,12 @@ def main() -> None:
                 if not tp.is_complete():
                     print(f"  {tp.name:12} skipped (missing sequences)")
                     continue
-                insert_study(connection, identity, tp, args.seed)
-                print(f"  {tp.name:12} -> study {dicom_date(study_date(identity, tp))}")
-
+                study_uid = insert_study(connection, identity, tp, args.seed)
+                for number, (sequence, description) in enumerate(SERIES_PROTOCOL, start=1):
+                    insert_series(connection, identity, study_uid, tp,
+                                  sequence, description, number, args.seed)
+                    print(f"  {tp.name:12} -> study {dicom_date(study_date(identity, tp))}, "
+                          f"{len(SERIES_PROTOCOL)} series")
 
     connection.close()
     print(f"Empty PACS created at {PACS_ROOT}")

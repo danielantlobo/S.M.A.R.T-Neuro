@@ -189,6 +189,13 @@ def make_uid(seed: int, *parts: str) -> str:
     name = "|".join([str(seed), *parts])
     return f"2.25.{uuid.uuid5(UID_NAMESPACE, name).int}"
 
+def insert_patient(connection: sqlite3.Connection, identity: Identity) -> None:
+    """One row in the patients table."""
+    connection.execute(
+        "INSERT INTO patients (patient_id, patient_name, birth_date, sex) VALUES (?, ?, ?, ?)",
+        (identity.patient_id, identity.patient_name, dicom_date(identity.birth_date), identity.sex),
+    )
+
 
 """
 Writing the PACS
@@ -229,25 +236,28 @@ def main() -> None:
         raise SystemExit(f"LUMIERE folder not found: {LUMIERE_ROOT}")
     
     connection = create_pacs(PACS_ROOT)
-
     demographics = load_demographics(LUMIERE_ROOT.parent / DEMOGRAPHICS_FILE)
 
     print(f"Building with seed {args.seed}")
     seen_ids = set()
 
-    for patient_dir in find_patients(LUMIERE_ROOT):
-        if patient_dir.name not in demographics:
-            raise RuntimeError(f"{patient_dir.name} is missing from {DEMOGRAPHICS_FILE}")
-        identity = make_identity(patient_dir.name, demographics[patient_dir.name], args.seed)
-        if identity.patient_id in seen_ids:
-            raise RuntimeError(f"Duplicate PatientID {identity.patient_id}; change SEED.")
-        seen_ids.add(identity.patient_id)
+    with connection:
+        for patient_dir in find_patients(LUMIERE_ROOT):
+            if patient_dir.name not in demographics:
+                raise RuntimeError(f"{patient_dir.name} is missing from {DEMOGRAPHICS_FILE}")
+            identity = make_identity(patient_dir.name, demographics[patient_dir.name], args.seed)
+            if identity.patient_id in seen_ids:
+                raise RuntimeError(f"Duplicate PatientID {identity.patient_id}; change SEED.")
+            seen_ids.add(identity.patient_id)
 
-        print(f"{identity.lumiere_patient} -> {identity.patient_id}  {identity.patient_name}  "
-              f"{identity.sex}  born {dicom_date(identity.birth_date)}")
-        for tp in find_timepoints(patient_dir):
-            status = "complete" if tp.is_complete() else "INCOMPLETE"
-            print(f"  {tp.name:12} -> StudyDate {dicom_date(study_date(identity, tp))}  {status}")
+            insert_patient(connection, identity)
+            print(f"{identity.lumiere_patient} -> {identity.patient_id}  {identity.patient_name}  "
+                  f"{identity.sex}  born {dicom_date(identity.birth_date)}")
+
+
+            for tp in find_timepoints(patient_dir):
+                status = "complete" if tp.is_complete() else "INCOMPLETE"
+                print(f"  {tp.name:12} -> StudyDate {dicom_date(study_date(identity, tp))}  {status}")
 
     connection.close()
     print(f"Empty PACS created at {PACS_ROOT}")

@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import re
 import random
+import csv
 from datetime import date, timedelta
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,12 @@ SCHEMA = Path(__file__).with_name("schema.sql") # Path to schema.sql
 LUMIERE_ROOT = REPO_ROOT / "data" / "lumiere" / "Imaging" # Path to lumiere dataset
 PACS_ROOT = REPO_ROOT / "environment" / "pacs" # Path to the place the synthetic PACS'll be created
 
+# Demographics table from the LUMIERE collection, kept next to the Imaging folder.
+DEMOGRAPHICS_FILE = "LUMIERE-Demographics_Pathology.csv"
+
+# LUMIERE's sex values -> DICOM PatientSex codes
+SEX_CODES = {"female": "F", "male": "M"}
+
 SEQUENCE_FILES = {
     "T1":    "DeepBraTumIA-segmentation/atlas/skull_strip/t1_skull_strip.nii.gz",
     "CT1":   "DeepBraTumIA-segmentation/atlas/skull_strip/ct1_skull_strip.nii.gz",
@@ -32,7 +39,6 @@ TIMEPOINT_RE = re.compile(r"^week-(\d+)(?:-(\d+))?$")
 
 BASELINE_START = date(2018, 1, 1)
 BASELINE_END = date(2021, 12, 31)
-AGE_RANGE = (40, 80)
 DAYS_BETWEEN_SAME_WEEK_SCANS = 2
 
 SEED = 2026
@@ -66,6 +72,11 @@ class TimePoint:
         return all(p.is_file() for p in self.sequence_paths().values())
 
 @dataclass
+class Demographics:
+    sex: str # 'M' | 'F'
+    age: int # age at surgery = age on the baseline date
+
+@dataclass
 class Identity:
     lumiere_patient: str # 'Patient-001'
     patient_id: str # (0010,0020)
@@ -74,11 +85,12 @@ class Identity:
     birth_date: date # (0010,0030)
     baseline: date # date of the week-0 scan
 
+
 """
 Reading LUMIERE
 """
 def find_patients(imaging_dir:Path) -> list[Path]:
-    """Goes through all folders in the Imaging directory and returns an ordered list of all absolute Paths it found to Patients"""
+    """Goes through all folders in the Imaging directory and returns an ordered list of all absolute Patient's paths"""
     return sorted(p for p in imaging_dir.iterdir() if p.is_dir() and p.name.startswith("Patient-"))
 
 def find_timepoints(patient_dir: Path) -> list[TimePoint]:
@@ -96,6 +108,22 @@ def find_timepoints(patient_dir: Path) -> list[TimePoint]:
         timepoints.append(TimePoint(folder, week, order))
     return sorted(timepoints, key=lambda tp: (tp.week, tp.order_in_week))
 
+def load_demographics(csv_path: Path) -> dict[str, Demographics]:
+    """{'Patient-001': Demographics(sex='F', age=57), ...} from LUMIERE's table."""
+    demographics = {}
+    with csv_path.open(newline="") as f:
+        for row in csv.DictReader(f):
+            patient = row["Patient"]
+            sex = row["Sex"].strip().lower()
+            if sex not in SEX_CODES:
+                raise ValueError(f"{patient}: unexpected Sex value {row['Sex']!r}")
+            demographics[patient] = Demographics(
+                sex=SEX_CODES[sex],
+                age=int(row["Age at surgery (years)"]),
+            )
+    return demographics
+
+
 """
 Crafting Identities
 """
@@ -108,26 +136,36 @@ def dicom_date(d: date) -> str:
     """DICOM DA format: YYYYMMDD."""
     return d.strftime("%Y%m%d")
 
-def make_identity(lumiere_patient: str) -> Identity:
-    """A made-up identity for one LUMIERE patient, the same on every build."""
+def years_before(d: date, years: int) -> date:
+    """The same calendar day `years` earlier (29 Feb -> 28 Feb in non-leap years)."""
+    try:
+        return d.replace(year=d.year - years)
+    except ValueError:
+        return d.replace(year=d.year - years, day=28)
+
+def make_identity(lumiere_patient: str, demo: Demographics) -> Identity:
+    """A made-up identity for one LUMIERE patient, with their real sex and age."""
     rng = random.Random(f"{SEED}-{lumiere_patient}")
 
-    sex = rng.choice(["M", "F"])
-    given = rng.choice(GIVEN_NAMES[sex])
+    given = rng.choice(GIVEN_NAMES[demo.sex])
     surname1, surname2 = rng.sample(SURNAMES, 2)
 
     span = (BASELINE_END - BASELINE_START).days
     baseline = BASELINE_START + timedelta(days=rng.randint(0, span))
-    age_days = rng.randint(AGE_RANGE[0] * 365, AGE_RANGE[1] * 365)
+
+    # Latest possible birth date for this age is exactly `age` years before baseline;
+    # going back up to 364 more days keeps the age the same but varies the birthday.
+    birth_date = years_before(baseline, demo.age) - timedelta(days=rng.randint(0, 364))
 
     return Identity(
         lumiere_patient=lumiere_patient,
         patient_id=f"{rng.randint(10_000_000, 99_999_999)}",
         patient_name=f"{surname1} {surname2}^{given}",
-        sex=sex,
-        birth_date=baseline - timedelta(days=age_days),
+        sex=demo.sex,
+        birth_date=birth_date,
         baseline=baseline,
     )
+
 
 """
 Writing the PACS
@@ -142,20 +180,20 @@ def create_pacs(pacs_root: Path) -> sqlite3.Connection:
                 f"{pacs_root} is not a recognized PACS; refusing to delete it."
             )
 
-        if marker.read_text().strip() != "SYNTHETIC_PACS":
+        if marker.read_text().strip() != "PACS":
             raise RuntimeError("Invalid PACS marker; refusing to delete.")
 
         shutil.rmtree(pacs_root)
 
     (pacs_root / "files").mkdir(parents=True)
-    (pacs_root / ".pacs_marker").write_text("SYNTHETIC_PACS")
+    (pacs_root / ".pacs_marker").write_text("PACS")
 
     connection = sqlite3.connect(pacs_root / "pacs.db")
     connection.executescript(SCHEMA.read_text())
     return connection
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Build the synthetic PACS from LUMIERE.")
+    parser = argparse.ArgumentParser(description="Build the PACS from LUMIERE.")
     parser.add_argument(
         "--lumiere",
         type=Path,
@@ -171,15 +209,20 @@ def parse_args() -> argparse.Namespace:
 
     return parser.parse_args()
 
+
 def main() -> None:
     args = parse_args()
     if not args.lumiere.is_dir():
         raise SystemExit(f"LUMIERE folder not found: {args.lumiere}")
     connection = create_pacs(args.out)
 
+    demographics = load_demographics(args.lumiere.parent / DEMOGRAPHICS_FILE)
+
     seen_ids = set()
     for patient_dir in find_patients(args.lumiere):
-        identity = make_identity(patient_dir.name)
+        if patient_dir.name not in demographics:
+            raise RuntimeError(f"{patient_dir.name} is missing from {DEMOGRAPHICS_FILE}")
+        identity = make_identity(patient_dir.name, demographics[patient_dir.name])
         if identity.patient_id in seen_ids:
             raise RuntimeError(f"Duplicate PatientID {identity.patient_id}; change SEED.")
         seen_ids.add(identity.patient_id)

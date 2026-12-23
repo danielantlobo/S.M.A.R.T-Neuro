@@ -1,5 +1,5 @@
 """
-This python script generates the PACS 
+This python script generates the PACS
 """
 
 """
@@ -21,8 +21,9 @@ Constants
 """
 # Root
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+CLEAN_PACS_ROOT = REPO_ROOT / "environment" / "pacs" / "clean-pacs"
 
-GIVEN_NAMES = {    
+GIVEN_NAMES = {
     "M": ["JOAO", "JOSE", "ANTONIO", "MANUEL", "RUI", "PAULO", "CARLOS", "LUIS", "PEDRO", "MIGUEL"],
     "F": ["MARIA", "ANA", "SOFIA", "TERESA", "PAULA", "CATARINA", "HELENA", "ISABEL", "RITA", "MARTA"],
 }
@@ -80,7 +81,7 @@ def create_patients(num: int, seed: int) -> list[Patient]:
 
     with open(demographics_f, 'r', newline='', encoding='utf-8') as f:
         reader = csv.DictReader(f)
-        
+
         for row in reader:
             demo_name = row["Patient"]
             demo_sex = row["Sex"].strip().lower()
@@ -114,8 +115,8 @@ def create_patients(num: int, seed: int) -> list[Patient]:
 
                 patient = Patient(
                     id= f"{rng.randint(10_000_000, 99_999_999)}",
-                    name= name, 
-                    birth= birthdate.strftime("%Y%m%d"), 
+                    name= name,
+                    birth= birthdate.strftime("%Y%m%d"),
                     sex= demo["sex"],
                     folder= folder,
                     baseline= baseline,
@@ -128,8 +129,8 @@ def create_patients(num: int, seed: int) -> list[Patient]:
 
     return patients
 
-    
-def create_studies(patients: list[Patient], seed: int) -> list[Study]:    
+
+def create_studies(patients: list[Patient], seed: int) -> list[Study]:
     studies = list()
 
     pattern = re.compile(r"^week-(\d+)(?:-(\d+))?$")
@@ -215,7 +216,10 @@ def insert_studies(connection: sqlite3.Connection, studies: list[Study]) -> None
     )
 
 def insert_series(connection: sqlite3.Connection, serieL: list[Series], pacs: Path):
-    for s in serieL:
+    for i, s in enumerate(serieL, start=1):
+        if i % 20 == 0 or i == len(serieL):
+            print(f"  copying {i}/{len(serieL)}", flush=True)
+
         rel = Path("files") / s.pid / f"{s.id}.nii.gz"
 
         dest = pacs / rel
@@ -243,7 +247,7 @@ def clean_pacs_connection() -> sqlite3.Connection:
     """
     Creates a clean PACS
     """
-    pacs_root = REPO_ROOT / "environment" / "pacs" / "clean-pacs"
+    pacs_root = CLEAN_PACS_ROOT
     marker = pacs_root / ".marker"
 
     schema = REPO_ROOT / "scripts" / "build_pacs" / "schema.sql"
@@ -293,7 +297,6 @@ def conditioned_pacs_connection() -> sqlite3.Connection:
 
 
 def clean_pacs(num: int, seed: int) -> None:
-    path = REPO_ROOT / "environment" / "pacs" / "clean_pacs"
     patients = create_patients(num, seed)
     studies = create_studies(patients, seed)
     series = create_series(studies, seed)
@@ -302,7 +305,7 @@ def clean_pacs(num: int, seed: int) -> None:
     with connection:
         insert_patients(connection, patients)
         insert_studies(connection, studies)
-        insert_series(connection, series, path)
+        insert_series(connection, series, CLEAN_PACS_ROOT)
     connection.close()
 
     print(f"Clean PACS created with {len(patients)} patients, "
@@ -323,8 +326,7 @@ def main() -> None:
     if not args.cond:
         clean_pacs(args.num, args.seed)
     else:
-        conditioned_pacs()
+        conditioned_pacs(args.num, args.seed)
 
 if __name__ == "__main__":
     main()
-

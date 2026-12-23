@@ -1,49 +1,26 @@
 """
-This python script generates the synthetic PACS
+This python script generates the PACS 
 """
 
-import argparse
+"""
+Imports
+"""
 import shutil
+import argparse
 import sqlite3
-import re
 import random
 import csv
-import json
+import re
 import uuid
-from datetime import date, timedelta
-from dataclasses import dataclass
 from pathlib import Path
+from dataclasses import dataclass
+from datetime import date, timedelta
 
 """
 Constants
 """
-REPO_ROOT = Path(__file__).resolve().parents[2] # Path to root
-SCHEMA = Path(__file__).with_name("schema.sql") # Path to schema.sql
-
-# Defaults: used if no flags are given
-LUMIERE_ROOT = REPO_ROOT / "data" / "lumiere" / "Imaging" # Path to lumiere dataset
-PACS_ROOT = REPO_ROOT / "environment" / "pacs" # Path to the place the synthetic PACS'll be created
-
-# Demographics table from the LUMIERE collection, kept next to the Imaging folder.
-DEMOGRAPHICS_FILE = "LUMIERE-Demographics_Pathology.csv"
-
-# LUMIERE's sex values -> DICOM PatientSex codes
-SEX_CODES = {"female": "F", "male": "M"}
-
-SEQUENCE_FILES = {
-    "T1":    "DeepBraTumIA-segmentation/atlas/skull_strip/t1_skull_strip.nii.gz",
-    "CT1":   "DeepBraTumIA-segmentation/atlas/skull_strip/ct1_skull_strip.nii.gz",
-    "T2":    "DeepBraTumIA-segmentation/atlas/skull_strip/t2_skull_strip.nii.gz",
-    "FLAIR": "DeepBraTumIA-segmentation/atlas/skull_strip/flair_skull_strip.nii.gz",
-}
-
-TIMEPOINT_RE = re.compile(r"^week-(\d+)(?:-(\d+))?$")
-
-BASELINE_START = date(2018, 1, 1)
-BASELINE_END = date(2021, 12, 31)
-DAYS_BETWEEN_SAME_WEEK_SCANS = 2
-
-SEED = 2026
+# Root
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 GIVEN_NAMES = {    
     "M": ["JOAO", "JOSE", "ANTONIO", "MANUEL", "RUI", "PAULO", "CARLOS", "LUIS", "PEDRO", "MIGUEL"],
@@ -53,269 +30,279 @@ GIVEN_NAMES = {
 SURNAMES = ["SILVA", "SANTOS", "FERREIRA", "PEREIRA", "OLIVEIRA", "COSTA", "RODRIGUES",
             "MARTINS", "SOUSA", "FERNANDES", "GONCALVES", "GOMES", "LOPES", "MARQUES", "ALVES"]
 
-# StudyDescription (0008,1030): the exam name, as the hospital's RIS would set it.
-STUDY_DESCRIPTION = "RM CRANIO-ENCEFALICA C/ CONTRASTE"
+DEFAULT_SEED = 2026
+DEFAULT_NUM = 10
 
-# The four series of every study, in acquisition order.
-# Position in the list -> SeriesNumber (0020,0011): 1, 2, 3, 4.
-# (LUMIERE sequence, SeriesDescription (0008,103E) as the scanner writes it)
-SERIES_PROTOCOL = [
-    ("T1",    "AX T1 PRE"),
-    ("T2",    "AX T2"),
-    ("FLAIR", "AX FLAIR"),
-    ("CT1",   "AX T1 POST GAD"),
-]
-
-# Fixed namespace for deterministic UIDs (any constant UUID works; never change it).
 UID_NAMESPACE = uuid.UUID("6f1c9e2a-8b4d-4c3e-9a7f-2d5b8e1c0a93")
 
 """
-Dataclasses
+Classes for tables
 """
 @dataclass
-class TimePoint:
-    """Represents one LUMIERE timepoint folder"""
-    folder: Path # Path to folder containting the timepoint's files
-    week: int # Week number
-    order_in_week: int # Position of time point within the week
-
-    @property
-    def name(self) -> str: # Enables access to timepoint's folder name as an attribute
-        return self.folder.name
-
-    def sequence_paths(self) -> dict[str, Path]: # Returns the absolute paths for each sequence, in dictionary format
-        return {seq: self.folder / rel for seq, rel in SEQUENCE_FILES.items()}
-
-    def is_complete(self) -> bool: # Checks if all expected sequence files exist and are regular files
-        return all(p.is_file() for p in self.sequence_paths().values())
+class Patient:
+    id: str
+    name: str
+    birth: str
+    sex: str
+    folder: Path
+    baseline: date
 
 @dataclass
-class Demographics:
-    sex: str # 'M' | 'F'
-    age: int # age at surgery = age on the baseline date
+class Study:
+    id: str
+    pid: str # parent id
+    date: str
+    description: str
+    # accession: str
+    folder: Path
 
 @dataclass
-class Identity:
-    lumiere_patient: str # 'Patient-001'
-    patient_id: str # (0010,0020)
-    patient_name: str # (0010,0010) 'SURNAME^GIVEN'
-    sex: str # (0010,0040) 'M' | 'F'
-    birth_date: date # (0010,0030)
-    baseline: date # date of the week-0 scan
+class Series:
+    id: str
+    pid: str # parent id
+    number: int
+    description: str
+    modality: str
+    image_type: str
+    source: str | None
+    file: Path
+    sequence: str
 
+def create_patients(num: int, seed: int) -> list[Patient]:
+    imaging_dir = REPO_ROOT / "data" / "lumiere" / "Imaging"
+    demographics_f = REPO_ROOT / "data" / "lumiere" / "LUMIERE-Demographics_Pathology.csv"
 
-"""
-Reading LUMIERE
-"""
-def find_patients(imaging_dir:Path) -> list[Path]:
-    """Goes through all folders in the Imaging directory and returns an ordered list of all absolute Patient's paths"""
-    return sorted(p for p in imaging_dir.iterdir() if p.is_dir() and p.name.startswith("Patient-"))
+    sex_codes = {"male": "M", "female": "F"}
+    baseline_start = date(2018, 1, 1)
+    baseline_end = date(2021, 12, 31)
 
-def find_timepoints(patient_dir: Path) -> list[TimePoint]:
-    """Goes through all Patient's folders and returns an ordered list of all timepoints it found"""
-    timepoints = []
-    for folder in patient_dir.iterdir():
-        if not folder.is_dir():
-            continue
-        match = TIMEPOINT_RE.match(folder.name)
-        if match is None:
-            print(f"WARNING: skipping unexpected folder {folder}")
-            continue
-        week = int(match.group(1))
-        order = int(match.group(2)) if match.group(2) else 1
-        timepoints.append(TimePoint(folder, week, order))
-    return sorted(timepoints, key=lambda tp: (tp.week, tp.order_in_week))
-
-def load_demographics(csv_path: Path) -> dict[str, Demographics]:
-    """{'Patient-001': Demographics(sex='F', age=57), ...} from LUMIERE's table."""
     demographics = {}
-    with csv_path.open(newline="") as f:
-        for row in csv.DictReader(f):
-            patient = row["Patient"]
-            sex = row["Sex"].strip().lower()
-            if sex not in SEX_CODES:
-                raise ValueError(f"{patient}: unexpected Sex value {row['Sex']!r}")
-            demographics[patient] = Demographics(
-                sex=SEX_CODES[sex],
-                age=int(row["Age at surgery (years)"]),
+
+    with open(demographics_f, 'r', newline='', encoding='utf-8') as f:
+        reader = csv.DictReader(f)
+        
+        for row in reader:
+            demo_name = row["Patient"]
+            demo_sex = row["Sex"].strip().lower()
+            if demo_sex not in sex_codes:
+                raise ValueError(f"{demo_name}: unexpected Sex value {row['Sex']!r}")
+            demo_age = int(row["Age at surgery (years)"])
+            demographics[demo_name] = {"sex": sex_codes[demo_sex], "age": demo_age}
+
+    patients = list()
+
+    for folder in sorted(imaging_dir.iterdir()):
+        if len(patients) == num: break
+        if folder.is_dir():
+            if folder.name.startswith("Patient-"):
+                demo = demographics[folder.name]
+                rng = random.Random(f"{seed}-{folder.name}")
+                # Name
+                given = rng.choice(GIVEN_NAMES[demo["sex"]])
+                surname1, surname2 = rng.sample(SURNAMES, 2)
+                name = f"{surname1} {surname2}^{given}"
+                #Baseline
+                span = (baseline_end - baseline_start).days
+                baseline = baseline_start + timedelta(days=rng.randint(0, span))
+                #Birthdate
+                month = rng.randint(1,12)
+                day = rng.randint(1,28)
+                year = baseline.year - demo["age"]
+                if (month, day) > (baseline.month, baseline.day):
+                    year -= 1
+                birthdate = date(year, month, day)
+
+                patient = Patient(
+                    id= f"{rng.randint(10_000_000, 99_999_999)}",
+                    name= name, 
+                    birth= birthdate.strftime("%Y%m%d"), 
+                    sex= demo["sex"],
+                    folder= folder,
+                    baseline= baseline,
+                )
+
+                patients.append(patient)
+
+    if len(patients) < num:
+        print(f"WARNING: asked for {num} patients, only found {len(patients)}")
+
+    return patients
+
+    
+def create_studies(patients: list[Patient], seed: int) -> list[Study]:    
+    studies = list()
+
+    pattern = re.compile(r"^week-(\d+)(?:-(\d+))?$")
+
+    for patient in patients:
+        for folder in sorted(patient.folder.iterdir()):
+
+            string = f"{seed}|{patient.folder.name}|{folder.name}"
+            uid = f"2.25.{uuid.uuid5(UID_NAMESPACE, string).int}"
+
+            match = pattern.match(folder.name)
+            if match is None:
+                print(f"WARNING: skipping unexpected folder {folder}")
+                continue
+            if len(list(folder.glob("DeepBraTumIA-segmentation/atlas/skull_strip/*_skull_strip.nii.gz"))) != 4:
+                print(f"WARNING: skipping incomplete study {folder}")
+                continue
+
+            # Date calculation
+            week = int(match.group(1))
+            order = int(match.group(2)) if match.group(2) else 1
+            days = week * 7 + (order - 1) * 2
+            date = patient.baseline + timedelta(days=days)
+
+            study = Study(
+                id=uid,
+                pid=patient.id,
+                date=date.strftime("%Y%m%d"),
+                description= "RM CRANIO-ENCEFALICA C/ CONTRASTE",
+                folder=folder,
             )
-    return demographics
+            studies.append(study)
+    return studies
 
+def create_series(studies: list[Study], seed: int) -> list[Series]:
+    seriesL = list()
 
-"""
-Crafting Identities
-"""
-def study_date(identity: Identity, tp: TimePoint) -> date:
-    """Real-world date of a time point: baseline + weeks (+ a gap for same-week scans)."""
-    days = tp.week * 7 + (tp.order_in_week - 1) * DAYS_BETWEEN_SAME_WEEK_SCANS
-    return identity.baseline + timedelta(days=days)
+    # sequence -> (SeriesNumber, SeriesDescription), in acquisition order
+    protocol = {
+        "T1":    (1, "AX T1 PRE"),
+        "T2":    (2, "AX T2"),
+        "FLAIR": (3, "AX FLAIR"),
+        "CT1":   (4, "AX T1 POST GAD"),
+    }
 
-def dicom_date(d: date) -> str:
-    """DICOM DA format: YYYYMMDD."""
-    return d.strftime("%Y%m%d")
+    for study in studies:
+        patient = study.folder.parent.name
+        folder = study.folder / "DeepBraTumIA-segmentation/atlas/skull_strip"
 
-def years_before(d: date, years: int) -> date:
-    """The same calendar day `years` earlier (29 Feb -> 28 Feb in non-leap years)."""
-    try:
-        return d.replace(year=d.year - years)
-    except ValueError:
-        return d.replace(year=d.year - years, day=28)
+        for file in sorted(folder.glob("*_skull_strip.nii.gz")):
+            sequence = file.name.removesuffix("_skull_strip.nii.gz").upper()
+            number, description = protocol[sequence]
+            string = f"{seed}|{patient}|{study.folder.name}|{sequence}"
+            uid = f"2.25.{uuid.uuid5(UID_NAMESPACE, string).int}"
 
-def make_identity(lumiere_patient: str, demo: Demographics, seed: int) -> Identity:
-    """A made-up identity for one LUMIERE patient, with their real sex and age."""
-    rng = random.Random(f"{seed}-{lumiere_patient}")
+            series = Series(
+                id=uid,
+                pid=study.id,
+                number=number,
+                description=description,
+                modality="MR",
+                image_type="ORIGINAL",
+                source=None,
+                file=file,
+                sequence=sequence,
+            )
 
-    given = rng.choice(GIVEN_NAMES[demo.sex])
-    surname1, surname2 = rng.sample(SURNAMES, 2)
+            seriesL.append(series)
 
-    span = (BASELINE_END - BASELINE_START).days
-    baseline = BASELINE_START + timedelta(days=rng.randint(0, span))
+    return seriesL
 
-    # Latest possible birth date for this age is exactly `age` years before baseline;
-    # going back up to 364 more days keeps the age the same but varies the birthday.
-    birth_date = years_before(baseline, demo.age) - timedelta(days=rng.randint(0, 364))
-
-    return Identity(
-        lumiere_patient=lumiere_patient,
-        patient_id=f"{rng.randint(10_000_000, 99_999_999)}",
-        patient_name=f"{surname1} {surname2}^{given}",
-        sex=demo.sex,
-        birth_date=birth_date,
-        baseline=baseline,
-    )
-
-def make_uid(seed: int, *parts: str) -> str:
-    """Deterministic DICOM UID: the same seed and parts give the same UID on every build."""
-    name = "|".join([str(seed), *parts])
-    return f"2.25.{uuid.uuid5(UID_NAMESPACE, name).int}"
-
-"""
-Filling the database
-"""
-def insert_patient(connection: sqlite3.Connection, identity: Identity) -> None:
-    """One row in the patients table."""
-    connection.execute(
+def insert_patients(connection: sqlite3.Connection, patients: list[Patient]) -> None:
+    connection.executemany(
         "INSERT INTO patients (patient_id, patient_name, birth_date, sex) VALUES (?, ?, ?, ?)",
-        (identity.patient_id, identity.patient_name, dicom_date(identity.birth_date), identity.sex),
+        [(p.id, p.name, p.birth, p.sex) for p in patients],
     )
 
-def insert_study(conn: sqlite3.Connection, identity: Identity, tp: TimePoint, seed: int) -> str:
-    """One row in the studies table. Returns the new StudyInstanceUID."""
-    study_uid = make_uid(seed, identity.lumiere_patient, tp.name)
-    conn.execute(
-        "INSERT INTO studies (study_instance_uid, patient_id, study_date, study_description) "
-        "VALUES (?, ?, ?, ?)",
-        (study_uid, identity.patient_id, dicom_date(study_date(identity, tp)), STUDY_DESCRIPTION),
-    )
-    return study_uid
+def insert_studies():
+    ...
 
-def insert_series(conn: sqlite3.Connection, identity: Identity, study_uid: str,
-                  tp: TimePoint, sequence: str, description: str, number: int,
-                  seed: int) -> str:
-    """Copy one image into the PACS and add its row to the series table.
-    Returns the new SeriesInstanceUID."""
-    series_uid = make_uid(seed, identity.lumiere_patient, tp.name, sequence)
-    rel_path = Path("files") / identity.patient_id / study_uid / f"{series_uid}.nii.gz"
+def insert_series():
+    ...
 
-    dest = PACS_ROOT / rel_path
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(tp.sequence_paths()[sequence], dest)
+def parse() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Build the PACS from LUMIERE.")
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED,
+                        help=f"seed for the synthetic identities (default: {DEFAULT_SEED})")
+    parser.add_argument("--cond", action="store_true", help="build the conditioned PACS")
+    parser.add_argument("--num", type=int, default=DEFAULT_NUM, choices=range(1,92),
+                        help=f"set the number of patients of the PACS, min = 1, max = 91 (default: {DEFAULT_NUM})")
 
-    conn.execute(
-        "INSERT INTO series (series_instance_uid, study_instance_uid, series_number, "
-        "series_description, modality, image_type, source_series_uid, file_path) "
-        "VALUES (?, ?, ?, ?, 'MR', 'ORIGINAL', NULL, ?)",
-        (series_uid, study_uid, number, description, str(rel_path)),
-    )
-    return series_uid
+    return parser.parse_args()
 
-def write_ground_truth(seed: int, patients: dict, studies: dict, series: dict) -> None:
-    """Hidden answer key mapping the PACS back to LUMIERE. Never read by the platform."""
-    payload = {"seed": seed, "patients": patients, "studies": studies, "series": series}
-    (PACS_ROOT / "ground_truth.json").write_text(json.dumps(payload, indent=2))
+def clean_pacs_connection() -> sqlite3.Connection:
+    """
+    Creates a clean PACS
+    """
+    pacs_root = REPO_ROOT / "environment" / "clean-pacs"
+    marker = pacs_root / ".marker"
 
-
-"""
-Writing the PACS
-"""
-def create_pacs(pacs_root: Path) -> sqlite3.Connection:
-    """Creates a fresh PACS (Picture Archiving and Communication System) environment"""
-    marker = pacs_root / ".pacs_marker"
+    schema = REPO_ROOT / "scripts" / "build_pacs" / "schema.sql"
 
     if pacs_root.exists():
         if not marker.is_file():
             raise RuntimeError(
                 f"{pacs_root} is not a recognized PACS; refusing to delete it."
             )
-
-        if marker.read_text().strip() != "PACS":
+        if marker.read_text().strip() != "CLEAN_PACS":
             raise RuntimeError("Invalid PACS marker; refusing to delete.")
 
         shutil.rmtree(pacs_root)
 
     (pacs_root / "files").mkdir(parents=True)
-    (pacs_root / ".pacs_marker").write_text("PACS")
+    (pacs_root / ".marker").write_text("CLEAN_PACS")
 
     connection = sqlite3.connect(pacs_root / "pacs.db")
-    connection.executescript(SCHEMA.read_text())
+    connection.executescript(schema.read_text())
     return connection
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Build the PACS from LUMIERE.")
-    parser.add_argument("--seed", type=int, default=SEED,
-                        help=f"seed for the synthetic identities (default: {SEED})")
+def conditioned_pacs_connection() -> sqlite3.Connection:
+    """
+    Creates a conditioned PACS
+    """
+    pacs_root = REPO_ROOT / "environment" / "conditioned-pacs"
+    marker = pacs_root / ".marker"
 
-    return parser.parse_args()
+    schema = REPO_ROOT / "scripts" / "build_pacs" / "schema.sql"
 
+    if pacs_root.exists():
+        if not marker.is_file():
+            raise RuntimeError(
+                f"{pacs_root} is not a recognized PACS; refusing to delete it."
+            )
+        if marker.read_text().strip() != "CONDITIONED_PACS":
+            raise RuntimeError("Invalid PACS marker; refusing to delete.")
+
+        shutil.rmtree(pacs_root)
+
+    (pacs_root / "files").mkdir(parents=True)
+    (pacs_root / ".marker").write_text("CONDITIONED_PACS")
+
+    connection = sqlite3.connect(pacs_root / "pacs.db")
+    connection.executescript(schema.read_text())
+    return connection
+
+
+def clean_pacs(num: int, seed: int) -> None:
+    patients = create_patients(num, seed)
+
+    connection = clean_pacs_connection()
+    with connection:
+        insert_patients(connection, patients)
+    connection.close()
+
+    print(f"Clean PACS created with {len(patients)} patients")
+
+def conditioned_pacs(num: int, seed: int) -> None:
+    ...
+
+"""
+MAIN
+"""
 
 def main() -> None:
-    args = parse_args()
-    if not LUMIERE_ROOT.is_dir():
-        raise SystemExit(f"LUMIERE folder not found: {LUMIERE_ROOT}")
-    
-    connection = create_pacs(PACS_ROOT)
-    demographics = load_demographics(LUMIERE_ROOT.parent / DEMOGRAPHICS_FILE)
+    args = parse()
 
     print(f"Building with seed {args.seed}")
-    gt_patients, gt_studies, gt_series = {}, {}, {}
 
-    with connection:
-        for patient_dir in find_patients(LUMIERE_ROOT):
-            if patient_dir.name not in demographics:
-                raise RuntimeError(f"{patient_dir.name} is missing from {DEMOGRAPHICS_FILE}")
-            identity = make_identity(patient_dir.name, demographics[patient_dir.name], args.seed)
-            if identity.patient_id in gt_patients:
-                raise RuntimeError(f"Duplicate PatientID {identity.patient_id}; change SEED.")
-
-            insert_patient(connection, identity)
-            gt_patients[identity.patient_id] = {"lumiere_patient": identity.lumiere_patient}
-            print(f"{identity.lumiere_patient} -> {identity.patient_id}  {identity.patient_name}  "
-                  f"{identity.sex}  born {dicom_date(identity.birth_date)}")
-
-            for tp in find_timepoints(patient_dir):
-                if not tp.is_complete():
-                    print(f"  {tp.name:12} skipped (missing sequences)")
-                    continue
-                study_uid = insert_study(connection, identity, tp, args.seed)
-                gt_studies[study_uid] = {
-                    "lumiere_patient": identity.lumiere_patient,
-                    "timepoint": tp.name,
-                }
-                for number, (sequence, description) in enumerate(SERIES_PROTOCOL, start=1):
-                    series_uid = insert_series(connection, identity, study_uid, tp,
-                                  sequence, description, number, args.seed)
-                    gt_series[series_uid] = {
-                        "lumiere_patient": identity.lumiere_patient,
-                        "timepoint": tp.name,
-                        "sequence": sequence,
-                        "source_file": str(tp.sequence_paths()[sequence].relative_to(LUMIERE_ROOT)),
-                    }
-                print(f"  {tp.name:12} -> study {dicom_date(study_date(identity, tp))}, "
-                      f"{len(SERIES_PROTOCOL)} series")
-
-    write_ground_truth(args.seed, gt_patients, gt_studies, gt_series)
-    connection.close()
-    print(f"Empty PACS created at {PACS_ROOT}")
+    if not args.cond:
+        clean_pacs(args.num, args.seed)
+    else:
+        conditioned_pacs()
 
 if __name__ == "__main__":
     main()
+

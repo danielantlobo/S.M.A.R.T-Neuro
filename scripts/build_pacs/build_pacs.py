@@ -207,11 +207,27 @@ def insert_patients(connection: sqlite3.Connection, patients: list[Patient]) -> 
         [(p.id, p.name, p.birth, p.sex) for p in patients],
     )
 
-def insert_studies():
-    ...
+def insert_studies(connection: sqlite3.Connection, studies: list[Study]) -> None:
+    connection.executemany(
+        "INSERT INTO studies (study_instance_uid, patient_id, study_date, study_description) "
+        "VALUES (?, ?, ?, ?)",
+        [(s.id, s.pid, s.date, s.description) for s in studies],
+    )
 
-def insert_series():
-    ...
+def insert_series(connection: sqlite3.Connection, serieL: list[Series], pacs: Path):
+    for s in serieL:
+        rel = Path("files") / s.pid / f"{s.id}.nii.gz"
+
+        dest = pacs / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(s.file, dest)
+
+        connection.execute(
+            "INSERT INTO series (series_instance_uid, study_instance_uid, series_number, "
+            "series_description, modality, image_type, source_series_uid, file_path) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (s.id, s.pid, s.number, s.description, s.modality, s.image_type, s.source, str(rel)),
+        )
 
 def parse() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build the PACS from LUMIERE.")
@@ -277,14 +293,20 @@ def conditioned_pacs_connection() -> sqlite3.Connection:
 
 
 def clean_pacs(num: int, seed: int) -> None:
+    path = REPO_ROOT / "environment" / "pacs" / "clean_pacs"
     patients = create_patients(num, seed)
+    studies = create_studies(patients, seed)
+    series = create_series(studies, seed)
 
     connection = clean_pacs_connection()
     with connection:
         insert_patients(connection, patients)
+        insert_studies(connection, studies)
+        insert_series(connection, series, path)
     connection.close()
 
-    print(f"Clean PACS created with {len(patients)} patients")
+    print(f"Clean PACS created with {len(patients)} patients, "
+          f"{len(studies)} studies and {len(series)} series")
 
 def conditioned_pacs(num: int, seed: int) -> None:
     ...

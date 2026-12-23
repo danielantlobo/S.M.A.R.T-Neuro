@@ -243,7 +243,7 @@ def clean_pacs_connection() -> sqlite3.Connection:
     """
     Creates a clean PACS
     """
-    pacs_root = REPO_ROOT / "environment" / "clean-pacs"
+    pacs_root = REPO_ROOT / "environment" / "pacs" / "clean-pacs"
     marker = pacs_root / ".marker"
 
     schema = REPO_ROOT / "scripts" / "build_pacs" / "schema.sql"
@@ -269,7 +269,7 @@ def conditioned_pacs_connection() -> sqlite3.Connection:
     """
     Creates a conditioned PACS
     """
-    pacs_root = REPO_ROOT / "environment" / "conditioned-pacs"
+    pacs_root = REPO_ROOT / "environment" / "pacs" / "conditioned-pacs"
     marker = pacs_root / ".marker"
 
     schema = REPO_ROOT / "scripts" / "build_pacs" / "schema.sql"

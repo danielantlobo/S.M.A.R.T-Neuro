@@ -2,7 +2,7 @@ NUM    ?= 91
 SEED   ?= 2026
 PYTHON ?= python3
 
-.PHONY: environment clean-pacs conditioned-pacs check
+.PHONY: environment clean-pacs conditioned-pacs check clean
 
 environment: clean-pacs conditioned-pacs
 

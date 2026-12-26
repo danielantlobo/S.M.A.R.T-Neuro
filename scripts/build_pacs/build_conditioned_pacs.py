@@ -30,7 +30,6 @@ CONDITIONS = [
     "non_standard_naming",
     "repeated_series",
     "similar_names",
-    "close_studies",
     "other_studies",
 ]
 

@@ -7,6 +7,8 @@ import random
 import shutil
 import sqlite3
 import uuid
+import nibabel as nib
+import numpy as np
 from dataclasses import replace
 from datetime import datetime, timedelta
 

@@ -1,5 +1,5 @@
 """
-This python script generates the PACS
+This python script generates a clean PACS
 """
 
 """

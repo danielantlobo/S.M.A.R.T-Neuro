@@ -8,9 +8,10 @@ import shutil
 import sqlite3
 import uuid
 from dataclasses import replace
+from datetime import datetime, timedelta
 
 from build_clean_pacs import (
-    REPO_ROOT, GROUND_TRUTH_ROOT, UID_NAMESPACE, Patient, Study, Series,
+    REPO_ROOT, GROUND_TRUTH_ROOT, UID_NAMESPACE, SURNAMES, Patient, Study, Series,
     create_patients, create_studies, create_series,
     insert_patients, insert_studies, insert_series,
     parse,
@@ -164,6 +165,69 @@ def repeated_series(pid: str, studies: list[Study], series: list[Series], rng: r
         "sequence": original.sequence,
     }
 
+def similar_names(pid: str, patients: list[Patient], studies: list[Study], series: list[Series],
+                  rng: random.Random, seed: int) -> dict | None:
+    """
+    Adds a different patient with a near-identical name. Their images come from another LUMIERE patient
+    """
+    target = next(p for p in patients if p.id == pid)
+
+    # Whose images the twin gets: same sex if possible
+    with_studies = {s.pid for s in studies}
+    others = [p for p in patients if p.id != pid and p.id in with_studies]
+    if not others:
+        print(f"WARNING: no other patient to build a twin from, similar_names not applied to {pid}")
+        return None
+    donor = rng.choice([p for p in others if p.sex == target.sex] or others)
+
+    # Name: swap the surnames, or change the second one
+    surnames, given = target.name.split("^")
+    surname1, surname2 = surnames.split(" ")
+    difference = rng.choice(["swapped_surnames", "different_second_surname"])
+    if difference == "swapped_surnames":
+        name = f"{surname2} {surname1}^{given}"
+    else:
+        new_surname = rng.choice([s for s in SURNAMES if s not in (surname1, surname2)])
+        name = f"{surname1} {new_surname}^{given}"
+
+    # New ID, not used by anyone else
+    used = {p.id for p in patients}
+    twin_id = f"{rng.randint(10_000_000, 99_999_999)}"
+    while twin_id in used:
+        twin_id = f"{rng.randint(10_000_000, 99_999_999)}"
+
+    # Move the donor's dates, so the twin and the donor don't share them
+    shift = timedelta(days=rng.randint(30, 300))
+    birth = datetime.strptime(donor.birth, "%Y%m%d") + shift
+
+    twin = replace(
+        target,
+        id=twin_id,
+        name=name,
+        birth=birth.strftime("%Y%m%d"),
+        folder=donor.folder,
+        baseline=donor.baseline + shift,
+    )
+
+    # A different seed gives the twin's studies and series their own UIDs
+    twin_seed = f"{seed}-twin-{pid}"
+    twin_studies = create_studies([twin], twin_seed)
+    twin_series = create_series(twin_studies, twin_seed)
+
+    patients.append(twin)
+    studies.extend(twin_studies)
+    series.extend(twin_series)
+
+    return {
+        "patient": pid,
+        "condition": "similar_names",
+        "patient_name": target.name,
+        "twin": twin.id,
+        "twin_name": twin.name,
+        "difference": difference,
+        "twin_images_from": donor.id,
+    }
+
 
 def ground_truth(name: str, seed: int, patients: list[Patient], studies: list[Study],
                  seriesL: list[Series], conditions: list[dict]) -> None:
@@ -237,6 +301,8 @@ def pacs(num: int, seed: int) -> None:
             label = non_standard_naming(pid, studies, series, rng)
         elif condition == "repeated_series":
             label = repeated_series(pid, studies, series, rng, seed)
+        elif condition == "similar_names":
+            label = similar_names(pid, patients, studies, series, rng, seed)
 
         if label is not None:
             labels.append(label)

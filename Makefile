@@ -2,14 +2,14 @@ NUM    ?= 91
 SEED   ?= 2026
 PYTHON ?= python3
 
-.PHONY: environment clean-pacs conditioned-pacs check clean
+.PHONY: environment pacs-clean pacs-conditioned check clean
 
-environment: clean-pacs conditioned-pacs
+environment: pacs-clean pacs-conditioned
 
-pacs_clean:
+pacs-clean:
 	$(PYTHON) scripts/build_pacs/build_clean_pacs.py --num $(NUM) --seed $(SEED)
 
-pacs_conditioned:
+pacs-conditioned:
 	$(PYTHON) scripts/build_pacs/build_conditioned_pacs.py --num $(NUM) --seed $(SEED)
 
 check:

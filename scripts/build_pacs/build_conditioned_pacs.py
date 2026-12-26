@@ -37,28 +37,28 @@ CONDITIONS = [
 # How different scanners / sites could name the same four sequences
 NAMING_STYLES = {
     "siemens": {
-        "T1":    "t1_mprage_tra_p2_iso",
-        "T2":    "t2_tse_tra_3mm",
-        "FLAIR": "t2_tirm_tra_dark-fluid",
-        "CT1":   "t1_mprage_tra_p2_iso_KM",
+        "T1":    (2, "t1_mprage_tra_p2_iso"),
+        "T2":    (3, "t2_tse_tra_3mm"),
+        "FLAIR": (4, "t2_tirm_tra_dark-fluid"),
+        "CT1":   (5, "t1_mprage_tra_p2_iso_GD"),
     },
     "ge": {
-        "T1":    "Ax T1 FSPGR",
-        "T2":    "Ax T2 FRFSE",
-        "FLAIR": "Ax T2 FLAIR",
-        "CT1":   "Ax T1 FSPGR +C",
+        "T1":    (2, "Ax T1 FSPGR"),
+        "T2":    (4, "Ax T2 FRFSE"),
+        "FLAIR": (3, "Ax T2 FLAIR"),
+        "CT1":   (5, "Ax T1 FSPGR +C"),
     },
     "philips": {
-        "T1":    "sT1W_3D_TFE",
-        "T2":    "T2W_TSE_ax",
-        "FLAIR": "FLAIR_longTR",
-        "CT1":   "sT1W_3D_TFE_GD",
+        "T1":    (101, "sT1W_3D_TFE"),
+        "T2":    (301, "T2W_TSE_ax"),
+        "FLAIR": (201, "FLAIR_longTR"),
+        "CT1":   (401, "sT1W_3D_TFE_GD"),
     },
     "portuguese": {
-        "T1":    "T1 AXIAL SEM CONTRASTE",
-        "T2":    "T2 AXIAL",
-        "FLAIR": "FLAIR AXIAL",
-        "CT1":   "T1 AXIAL POS GADO",
+        "T1":    (1, "T1 AXIAL SEM CONTRASTE"),
+        "T2":    (2, "T2 AXIAL"),
+        "FLAIR": (3, "FLAIR AXIAL"),
+        "CT1":   (4, "T1 AXIAL POS GADO"),
     },
 }
 
@@ -134,7 +134,7 @@ def non_standard_naming(pid: str, studies: list[Study], series: list[Series], rn
     Renames all of the patient's series, with a different naming style in each study
     """
     own = sorted((s for s in studies if s.pid == pid), key=lambda s: s.date)
-    styles = rng.sample(list(NAMING_STYLES), len(NAMING_STYLES))
+    styles = rng.sample(list(NAMING_STYLES), 2)
 
     study_styles = {}
     renamed = {}
@@ -144,9 +144,10 @@ def non_standard_naming(pid: str, studies: list[Study], series: list[Series], rn
 
         for s in series:
             if s.pid == study.id:
-                new = NAMING_STYLES[style][s.sequence]
-                renamed[s.id] = {"from": s.description, "to": new}
+                number, new = NAMING_STYLES[style][s.sequence]
+                renamed[s.id] = {"from": s.description, "to": new, "number": number}
                 s.description = new
+                s.number = number
 
     return {
         "patient": pid,

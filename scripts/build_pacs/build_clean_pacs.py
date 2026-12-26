@@ -93,6 +93,8 @@ def create_patients(num: int, seed: int) -> list[Patient]:
             demographics[demo_name] = {"sex": sex_codes[demo_sex], "age": demo_age}
 
     patients = list()
+    used_names = set()
+    used_ids = set()
 
     for folder in sorted(imaging_dir.iterdir()):
         if len(patients) == num: break
@@ -100,9 +102,20 @@ def create_patients(num: int, seed: int) -> list[Patient]:
             if folder.name.startswith("Patient-"):
                 demo = demographics[folder.name]
                 rng = random.Random(f"{seed}-{folder.name}")
+                #ID
+                patient_id = f"{rng.randint(10_000_000, 99_999_999)}"
+                while patient_id in used_ids:
+                    patient_id = f"{rng.randint(10_000_000, 99_999_999)}"
+                used_ids.add(patient_id)
+
                 # Name
-                given = rng.choice(GIVEN_NAMES[demo["sex"]])
-                surname1, surname2 = rng.sample(SURNAMES, 2)
+                while True:
+                    given = rng.choice(GIVEN_NAMES[demo["sex"]])
+                    surname1, surname2 = rng.sample(SURNAMES, 2)
+                    if (given, surname1) not in used_names and (given, surname1, surname2) not in used_names:
+                        break
+                used_names.add((given, surname1))          
+                used_names.add((given, surname2, surname1))
                 name = f"{surname1} {surname2}^{given}"
                 #Baseline
                 span = (baseline_end - baseline_start).days
@@ -116,7 +129,7 @@ def create_patients(num: int, seed: int) -> list[Patient]:
                 birthdate = date(year, month, day)
 
                 patient = Patient(
-                    id= f"{rng.randint(10_000_000, 99_999_999)}",
+                    id= patient_id,
                     name= name,
                     birth= birthdate.strftime("%Y%m%d"),
                     sex= demo["sex"],

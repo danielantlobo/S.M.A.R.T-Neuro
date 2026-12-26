@@ -6,9 +6,11 @@ import json
 import random
 import shutil
 import sqlite3
+import uuid
+from dataclasses import replace
 
 from build_clean_pacs import (
-    REPO_ROOT, GROUND_TRUTH_ROOT, Patient, Study, Series,
+    REPO_ROOT, GROUND_TRUTH_ROOT, UID_NAMESPACE, Patient, Study, Series,
     create_patients, create_studies, create_series,
     insert_patients, insert_studies, insert_series,
     parse,
@@ -138,6 +140,30 @@ def non_standard_naming(pid: str, studies: list[Study], series: list[Series], rn
         "renamed_series": renamed,
     }
 
+def repeated_series(pid: str, studies: list[Study], series: list[Series], rng: random.Random, seed: int) -> dict:
+    """
+    Duplicates one series in one of the patient's studies, as if it had been scanned twice
+    """
+    study = rng.choice([s for s in studies if s.pid == pid])
+    in_study = [s for s in series if s.pid == study.id]
+    original = rng.choice(in_study)
+
+    repeat = replace(
+        original,
+        id=f"2.25.{uuid.uuid5(UID_NAMESPACE, f'{seed}|{original.id}|repeat').int}",
+        number=max(s.number for s in in_study) + 1,
+    )
+    series.append(repeat)
+
+    return {
+        "patient": pid,
+        "condition": "repeated_series",
+        "study": study.id,
+        "original_series": original.id,
+        "repeated_series": repeat.id,
+        "sequence": original.sequence,
+    }
+
 
 def ground_truth(name: str, seed: int, patients: list[Patient], studies: list[Study],
                  seriesL: list[Series], conditions: list[dict]) -> None:
@@ -209,6 +235,8 @@ def pacs(num: int, seed: int) -> None:
             label = missing_study(pid, studies, series, rng)
         elif condition == "non_standard_naming":
             label = non_standard_naming(pid, studies, series, rng)
+        elif condition == "repeated_series":
+            label = repeated_series(pid, studies, series, rng, seed)
 
         if label is not None:
             labels.append(label)

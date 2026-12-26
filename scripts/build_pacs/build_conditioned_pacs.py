@@ -29,6 +29,34 @@ CONDITIONS = [
     "other_studies",
 ]
 
+# How different scanners / sites could name the same four sequences
+NAMING_STYLES = {
+    "siemens": {
+        "T1":    "t1_mprage_tra_p2_iso",
+        "T2":    "t2_tse_tra_3mm",
+        "FLAIR": "t2_tirm_tra_dark-fluid",
+        "CT1":   "t1_mprage_tra_p2_iso_KM",
+    },
+    "ge": {
+        "T1":    "Ax T1 FSPGR",
+        "T2":    "Ax T2 FRFSE",
+        "FLAIR": "Ax T2 FLAIR",
+        "CT1":   "Ax T1 FSPGR +C",
+    },
+    "philips": {
+        "T1":    "sT1W_3D_TFE",
+        "T2":    "T2W_TSE_ax",
+        "FLAIR": "FLAIR_longTR",
+        "CT1":   "sT1W_3D_TFE_GD",
+    },
+    "portuguese": {
+        "T1":    "T1 AXIAL SEM CONTRASTE",
+        "T2":    "T2 AXIAL",
+        "FLAIR": "FLAIR AXIAL",
+        "CT1":   "T1 AXIAL POS GADO",
+    },
+}
+
 def assign_conditions(patients: list[Patient], studies: list[Study], seed: int) -> dict[str, str]:
     """
     Gives each patient one condition, spread evenly. Returns {patient id: condition}
@@ -38,6 +66,7 @@ def assign_conditions(patients: list[Patient], studies: list[Study], seed: int) 
 
     random.Random(f"{seed}-conditions").shuffle(ids)
     return {pid: CONDITIONS[i % len(CONDITIONS)] for i, pid in enumerate(ids)}
+
 
 """
 Conditions: each one changes the lists and returns a label saying what changed
@@ -57,6 +86,7 @@ def missing_sequence(pid: str, studies: list[Study], series: list[Series], rng: 
         "removed_series": removed.id,
         "removed_sequence": removed.sequence,
     }
+
 
 def missing_study(pid: str, studies: list[Study], series: list[Series], rng: random.Random) -> dict | None:
     """
@@ -82,31 +112,32 @@ def missing_study(pid: str, studies: list[Study], series: list[Series], rng: ran
         "removed_series": removed_series,
     }
 
-def pacs_connection() -> sqlite3.Connection:
+def non_standard_naming(pid: str, studies: list[Study], series: list[Series], rng: random.Random) -> dict:
     """
-    Creates an empty conditioned PACS, replacing the old one
+    Renames all of the patient's series, with a different naming style in each study
     """
-    pacs_root = CONDITIONED_PACS_ROOT
-    marker = pacs_root / ".marker"
+    own = sorted((s for s in studies if s.pid == pid), key=lambda s: s.date)
+    styles = rng.sample(list(NAMING_STYLES), len(NAMING_STYLES))
 
-    schema = REPO_ROOT / "scripts" / "build_pacs" / "schema.sql"
+    study_styles = {}
+    renamed = {}
+    for i, study in enumerate(own):
+        style = styles[i % len(styles)]
+        study_styles[study.id] = style
 
-    if pacs_root.exists():
-        if not marker.is_file():
-            raise RuntimeError(
-                f"{pacs_root} is not a recognized PACS; refusing to delete it."
-            )
-        if marker.read_text().strip() != "CONDITIONED_PACS":
-            raise RuntimeError("Invalid PACS marker; refusing to delete.")
+        for s in series:
+            if s.pid == study.id:
+                new = NAMING_STYLES[style][s.sequence]
+                renamed[s.id] = {"from": s.description, "to": new}
+                s.description = new
 
-        shutil.rmtree(pacs_root)
+    return {
+        "patient": pid,
+        "condition": "non_standard_naming",
+        "study_styles": study_styles,
+        "renamed_series": renamed,
+    }
 
-    (pacs_root / "files").mkdir(parents=True)
-    marker.write_text("CONDITIONED_PACS")
-
-    connection = sqlite3.connect(pacs_root / "pacs.db")
-    connection.executescript(schema.read_text())
-    return connection
 
 def ground_truth(name: str, seed: int, patients: list[Patient], studies: list[Study],
                  seriesL: list[Series], conditions: list[dict]) -> None:
@@ -134,6 +165,34 @@ def ground_truth(name: str, seed: int, patients: list[Patient], studies: list[St
     GROUND_TRUTH_ROOT.mkdir(parents=True, exist_ok=True)
     (GROUND_TRUTH_ROOT / f"{name}.json").write_text(json.dumps(payload, indent=2))
 
+
+def pacs_connection() -> sqlite3.Connection:
+    """
+    Creates an empty conditioned PACS, replacing the old one
+    """
+    pacs_root = CONDITIONED_PACS_ROOT
+    marker = pacs_root / ".marker"
+
+    schema = REPO_ROOT / "scripts" / "build_pacs" / "schema.sql"
+
+    if pacs_root.exists():
+        if not marker.is_file():
+            raise RuntimeError(
+                f"{pacs_root} is not a recognized PACS; refusing to delete it."
+            )
+        if marker.read_text().strip() != "CONDITIONED_PACS":
+            raise RuntimeError("Invalid PACS marker; refusing to delete.")
+
+        shutil.rmtree(pacs_root)
+
+    (pacs_root / "files").mkdir(parents=True)
+    marker.write_text("CONDITIONED_PACS")
+
+    connection = sqlite3.connect(pacs_root / "pacs.db")
+    connection.executescript(schema.read_text())
+    return connection
+
+
 def pacs(num: int, seed: int) -> None:
     patients = create_patients(num, seed)
     studies = create_studies(patients, seed)
@@ -148,6 +207,8 @@ def pacs(num: int, seed: int) -> None:
             label = missing_sequence(pid, studies, series, rng)
         elif condition == "missing_study":
             label = missing_study(pid, studies, series, rng)
+        elif condition == "non_standard_naming":
+            label = non_standard_naming(pid, studies, series, rng)
 
         if label is not None:
             labels.append(label)

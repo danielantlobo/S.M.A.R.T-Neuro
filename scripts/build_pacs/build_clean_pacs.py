@@ -12,6 +12,7 @@ import random
 import csv
 import re
 import uuid
+import json
 from pathlib import Path
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -22,6 +23,7 @@ Constants
 # Root
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 CLEAN_PACS_ROOT = REPO_ROOT / "environment" / "pacs" / "clean-pacs"
+GROUND_TRUTH_ROOT = REPO_ROOT / "evaluation" / "ground-truth" 
 
 GIVEN_NAMES = {
     "M": ["JOAO", "JOSE", "ANTONIO", "MANUEL", "RUI", "PAULO", "CARLOS", "LUIS", "PEDRO", "MIGUEL"],
@@ -215,7 +217,7 @@ def insert_studies(connection: sqlite3.Connection, studies: list[Study]) -> None
         [(s.id, s.pid, s.date, s.description) for s in studies],
     )
 
-def insert_series(connection: sqlite3.Connection, serieL: list[Series], pacs: Path):
+def insert_series(connection: sqlite3.Connection, serieL: list[Series], pacs: Path) -> None:
     for i, s in enumerate(serieL, start=1):
         if i % 20 == 0 or i == len(serieL):
             print(f"  copying {i}/{len(serieL)}", flush=True)
@@ -233,17 +235,37 @@ def insert_series(connection: sqlite3.Connection, serieL: list[Series], pacs: Pa
             (s.id, s.pid, s.number, s.description, s.modality, s.image_type, s.source, str(rel)),
         )
 
+def ground_truth(name: str, seed: int, patients: list[Patient], studies: list[Study], seriesL: list[Series]) -> None:
+    payload = {
+        "seed": seed,
+        "patients": {p.id: {"lumiere_patient": p.folder.name} for p in patients},
+        "studies": {
+            s.id: {"lumiere_patient": s.folder.parent.name, "timepoint": s.folder.name}
+            for s in studies
+        },
+        "series": {
+            s.id: {
+                "study": s.pid,
+                "sequence": s.sequence,
+                "source_file": str(s.file.relative_to(REPO_ROOT)),
+            }
+            for s in seriesL
+        },
+    }
+
+    GROUND_TRUTH_ROOT.mkdir(parents=True, exist_ok=True)
+    (GROUND_TRUTH_ROOT / f"{name}.json").write_text(json.dumps(payload, indent=2))
+
 def parse() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build the PACS from LUMIERE.")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED,
                         help=f"seed for the synthetic identities (default: {DEFAULT_SEED})")
-    parser.add_argument("--cond", action="store_true", help="build the conditioned PACS")
     parser.add_argument("--num", type=int, default=DEFAULT_NUM, choices=range(1,92),
                         help=f"set the number of patients of the PACS, min = 1, max = 91 (default: {DEFAULT_NUM})")
 
     return parser.parse_args()
 
-def clean_pacs_connection() -> sqlite3.Connection:
+def pacs_connection() -> sqlite3.Connection:
     """
     Creates a clean PACS
     """
@@ -269,50 +291,23 @@ def clean_pacs_connection() -> sqlite3.Connection:
     connection.executescript(schema.read_text())
     return connection
 
-def conditioned_pacs_connection() -> sqlite3.Connection:
-    """
-    Creates a conditioned PACS
-    """
-    pacs_root = REPO_ROOT / "environment" / "pacs" / "conditioned-pacs"
-    marker = pacs_root / ".marker"
 
-    schema = REPO_ROOT / "scripts" / "build_pacs" / "schema.sql"
-
-    if pacs_root.exists():
-        if not marker.is_file():
-            raise RuntimeError(
-                f"{pacs_root} is not a recognized PACS; refusing to delete it."
-            )
-        if marker.read_text().strip() != "CONDITIONED_PACS":
-            raise RuntimeError("Invalid PACS marker; refusing to delete.")
-
-        shutil.rmtree(pacs_root)
-
-    (pacs_root / "files").mkdir(parents=True)
-    (pacs_root / ".marker").write_text("CONDITIONED_PACS")
-
-    connection = sqlite3.connect(pacs_root / "pacs.db")
-    connection.executescript(schema.read_text())
-    return connection
-
-
-def clean_pacs(num: int, seed: int) -> None:
+def pacs(num: int, seed: int) -> None:
     patients = create_patients(num, seed)
     studies = create_studies(patients, seed)
     series = create_series(studies, seed)
 
-    connection = clean_pacs_connection()
+    connection = pacs_connection()
     with connection:
         insert_patients(connection, patients)
         insert_studies(connection, studies)
         insert_series(connection, series, CLEAN_PACS_ROOT)
     connection.close()
 
+    ground_truth("clean-pacs", seed, patients, studies, series)
+
     print(f"Clean PACS created with {len(patients)} patients, "
           f"{len(studies)} studies and {len(series)} series")
-
-def conditioned_pacs(num: int, seed: int) -> None:
-    ...
 
 """
 MAIN
@@ -323,10 +318,7 @@ def main() -> None:
 
     print(f"Building with seed {args.seed}")
 
-    if not args.cond:
-        clean_pacs(args.num, args.seed)
-    else:
-        conditioned_pacs(args.num, args.seed)
+    pacs(args.num, args.seed)
 
 if __name__ == "__main__":
     main()

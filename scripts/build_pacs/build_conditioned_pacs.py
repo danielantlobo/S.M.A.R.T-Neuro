@@ -228,6 +228,56 @@ def similar_names(pid: str, patients: list[Patient], studies: list[Study], serie
         "twin_images_from": donor.id,
     }
 
+def other_studies(pid: str, patients: list[Patient], studies: list[Study], series: list[Series],
+                  rng: random.Random, seed: int) -> dict:
+    """
+    Adds two non-brain studies: a spine MRI after the last brain MRI, and another exam in between
+    """
+    if not PLACEHOLDER.is_file():
+        PLACEHOLDER.parent.mkdir(parents=True, exist_ok=True)
+        nib.save(nib.Nifti1Image(np.zeros((8, 8, 8), dtype=np.int16), np.eye(4)), PLACEHOLDER)
+
+    patient = next(p for p in patients if p.id == pid)
+    dates = sorted(datetime.strptime(s.date, "%Y%m%d") for s in studies if s.pid == pid)
+    first, last = dates[0], dates[-1]
+
+    exams = [
+        (SPINE_MRI, last + timedelta(days=rng.randint(5, 30))),
+        (rng.choice(OTHER_EXAMS), first + timedelta(days=rng.randint(0, (last - first).days))),
+    ]
+
+    added = {}
+    for (description, modality, series_descriptions), day in exams:
+        string = f"{seed}|{pid}|other|{description}"
+        study = Study(
+            id=f"2.25.{uuid.uuid5(UID_NAMESPACE, string).int}",
+            pid=pid,
+            date=day.strftime("%Y%m%d"),
+            description=description,
+            folder=patient.folder / "not-in-lumiere", # not a real folder, only for the ground truth
+        )
+        studies.append(study)
+        added[study.id] = {"description": description, "modality": modality, "date": study.date}
+
+        for number, series_description in enumerate(series_descriptions, start=1):
+            series.append(Series(
+                id=f"2.25.{uuid.uuid5(UID_NAMESPACE, f'{string}|{number}').int}",
+                pid=study.id,
+                number=number,
+                description=series_description,
+                modality=modality,
+                image_type="ORIGINAL",
+                source=None,
+                file=PLACEHOLDER,
+                sequence="OTHER",
+            ))
+
+    return {
+        "patient": pid,
+        "condition": "other_studies",
+        "added_studies": added,
+    }
+
 
 def ground_truth(name: str, seed: int, patients: list[Patient], studies: list[Study],
                  seriesL: list[Series], conditions: list[dict]) -> None:
@@ -303,6 +353,8 @@ def pacs(num: int, seed: int) -> None:
             label = repeated_series(pid, studies, series, rng, seed)
         elif condition == "similar_names":
             label = similar_names(pid, patients, studies, series, rng, seed)
+        elif condition == "other_studies":
+            label = other_studies(pid, patients, studies, series, rng, seed)
 
         if label is not None:
             labels.append(label)

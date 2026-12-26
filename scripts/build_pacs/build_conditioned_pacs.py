@@ -60,6 +60,18 @@ NAMING_STYLES = {
     },
 }
 
+# Empty image used for the exams that LUMIERE doesn't have
+PLACEHOLDER = REPO_ROOT / "data" / "placeholder" / "empty.nii.gz"
+
+# (StudyDescription, Modality, [SeriesDescription, ...])
+SPINE_MRI = ("RM COLUNA LOMBAR", "MR", ["SAG T1", "SAG T2", "AX T2"])
+OTHER_EXAMS = [
+    ("TC TORAX C/ CONTRASTE", "CT", ["TORAX AXIAL 5.0 MM", "PULMAO AXIAL 1.0 MM"]),
+    ("TC ABDOMINO-PELVICA", "CT", ["ABDOMEN AXIAL 5.0 MM"]),
+    ("ECOGRAFIA ABDOMINAL", "US", ["ABDOMEN"]),
+    ("RX TORAX", "DX", ["TORAX PA"]),
+]
+
 def assign_conditions(patients: list[Patient], studies: list[Study], seed: int) -> dict[str, str]:
     """
     Gives each patient one condition, spread evenly. Returns {patient id: condition}

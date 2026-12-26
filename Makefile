@@ -1,6 +1,6 @@
 NUM    ?= 91
 SEED   ?= 2026
-PYTHON ?= python3
+PYTHON ?= .venv/bin/python3
 
 .PHONY: environment pacs-clean pacs-conditioned check clean
 

@@ -2,13 +2,16 @@
 This python script generates a conditioned PACS
 """
 
+import json
 import random
+import shutil
+import sqlite3
 
 from build_clean_pacs import (
-    REPO_ROOT, Patient, Study, Series,
+    REPO_ROOT, GROUND_TRUTH_ROOT, Patient, Study, Series,
     create_patients, create_studies, create_series,
     insert_patients, insert_studies, insert_series,
-    pacs_connection, ground_truth, parse,
+    parse,
 )
 
 """
@@ -55,7 +58,59 @@ def missing_sequence(pid: str, studies: list[Study], series: list[Series], rng: 
         "removed_sequence": removed.sequence,
     }
 
-def conditioned_pacs(num: int, seed: int) -> None:
+def pacs_connection() -> sqlite3.Connection:
+    """
+    Creates an empty conditioned PACS, replacing the old one
+    """
+    pacs_root = CONDITIONED_PACS_ROOT
+    marker = pacs_root / ".marker"
+
+    schema = REPO_ROOT / "scripts" / "build_pacs" / "schema.sql"
+
+    if pacs_root.exists():
+        if not marker.is_file():
+            raise RuntimeError(
+                f"{pacs_root} is not a recognized PACS; refusing to delete it."
+            )
+        if marker.read_text().strip() != "CONDITIONED_PACS":
+            raise RuntimeError("Invalid PACS marker; refusing to delete.")
+
+        shutil.rmtree(pacs_root)
+
+    (pacs_root / "files").mkdir(parents=True)
+    marker.write_text("CONDITIONED_PACS")
+
+    connection = sqlite3.connect(pacs_root / "pacs.db")
+    connection.executescript(schema.read_text())
+    return connection
+
+def ground_truth(name: str, seed: int, patients: list[Patient], studies: list[Study],
+                 seriesL: list[Series], conditions: list[dict]) -> None:
+    """
+    Same as the clean ground truth, plus the condition labels
+    """
+    payload = {
+        "seed": seed,
+        "patients": {p.id: {"lumiere_patient": p.folder.name} for p in patients},
+        "studies": {
+            s.id: {"lumiere_patient": s.folder.parent.name, "timepoint": s.folder.name}
+            for s in studies
+        },
+        "series": {
+            s.id: {
+                "study": s.pid,
+                "sequence": s.sequence,
+                "source_file": str(s.file.relative_to(REPO_ROOT)),
+            }
+            for s in seriesL
+        },
+        "conditions": conditions,
+    }
+
+    GROUND_TRUTH_ROOT.mkdir(parents=True, exist_ok=True)
+    (GROUND_TRUTH_ROOT / f"{name}.json").write_text(json.dumps(payload, indent=2))
+
+def pacs(num: int, seed: int) -> None:
     patients = create_patients(num, seed)
     studies = create_studies(patients, seed)
     series = create_series(studies, seed)
@@ -66,7 +121,7 @@ def conditioned_pacs(num: int, seed: int) -> None:
         if condition == "missing_sequence":
             labels.append(missing_sequence(pid, studies, series, rng))
 
-    connection = pacs_connection(CONDITIONED_PACS_ROOT, "CONDITIONED_PACS")
+    connection = pacs_connection()
     with connection:
         insert_patients(connection, patients)
         insert_studies(connection, studies)
@@ -87,7 +142,7 @@ def main() -> None:
 
     print(f"Building with seed {args.seed}")
 
-    conditioned_pacs(args.num, args.seed)
+    pacs(args.num, args.seed)
 
 if __name__ == "__main__":
     main()

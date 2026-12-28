@@ -39,7 +39,7 @@ class Patient(BaseModel):
 class Study(BaseModel):
     """One study (imaging exam) of a patient."""
 
-    uid: str = Field(description="Unique identifier of the study")
+    accession_number: str = Field(description="Unique identifier of the study")
     patient_id: str = Field(description="Hospital record number of the patient, 8 digits")
     date: str = Field(description="Date of the exam, as YYYYMMDD")
     description: str = Field(description="Name of the exam, free text set by the hospital")
@@ -90,7 +90,7 @@ def search_studies(
 ) -> list[Study]:
     """List a patient's studies (imaging exams), from newest to oldest.
 
-    Returns each study's uid, patient_id, date (YYYYMMDD) and description.
+    Returns each study's accession_number, patient_id, date (YYYYMMDD) and description.
     An empty list means that the patient has no studies.
     """
     with closing(connect()) as db:
@@ -98,8 +98,8 @@ def search_studies(
         if patient is None:
             raise ToolError(f"No patient has the id '{patient_id}'. Use search_patients to find the right id.")
         study_rows = db.execute(
-            "SELECT uid, patient_id, date, description FROM studies "
-            "WHERE patient_id = ? ORDER BY date DESC, uid",
+            "SELECT accession_number, patient_id, date, description FROM studies "
+            "WHERE patient_id = ? ORDER BY date DESC, accession_number",
             (patient_id,),
         ).fetchall()
 

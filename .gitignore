@@ -11,6 +11,6 @@
 
 /.venv/
 
-/pacs/__pycache__/
+/environment/pacs/__pycache__/
 
 .DS_Store

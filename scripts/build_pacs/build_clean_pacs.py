@@ -219,13 +219,13 @@ def create_series(studies: list[Study], seed: int) -> list[Series]:
 
 def insert_patients(connection: sqlite3.Connection, patients: list[Patient]) -> None:
     connection.executemany(
-        "INSERT INTO patients (patient_id, patient_name, birth_date, sex) VALUES (?, ?, ?, ?)",
+        "INSERT INTO patients (id, name, bd, sex) VALUES (?, ?, ?, ?)",
         [(p.id, p.name, p.birth, p.sex) for p in patients],
     )
 
 def insert_studies(connection: sqlite3.Connection, studies: list[Study]) -> None:
     connection.executemany(
-        "INSERT INTO studies (study_instance_uid, patient_id, study_date, study_description) "
+        "INSERT INTO studies (uid, patient_id, date, description) "
         "VALUES (?, ?, ?, ?)",
         [(s.id, s.pid, s.date, s.description) for s in studies],
     )
@@ -242,8 +242,8 @@ def insert_series(connection: sqlite3.Connection, serieL: list[Series], pacs: Pa
         shutil.copyfile(s.file, dest)
 
         connection.execute(
-            "INSERT INTO series (series_instance_uid, study_instance_uid, series_number, "
-            "series_description, modality, image_type, source_series_uid, file_path) "
+            "INSERT INTO series (uid, study_uid, number, "
+            "description, modality, type, source_uid, path) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (s.id, s.pid, s.number, s.description, s.modality, s.image_type, s.source, str(rel)),
         )

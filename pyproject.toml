@@ -1,0 +1,18 @@
+[project]
+name = "smart-neuro"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "mcp[cli]>=2.4",
+    "nibabel>=5.5.0",
+    "numpy>=2.5.5",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["environment/pacs"]
+testpaths = ["tests"]

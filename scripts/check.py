@@ -6,7 +6,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+REPO_ROOT = Path(__file__).resolve().parent.parent
 GROUND_TRUTH_ROOT = REPO_ROOT / "evaluation" / "ground-truth"
 
 def load(name: str) -> dict | None:

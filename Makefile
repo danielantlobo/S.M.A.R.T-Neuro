@@ -13,7 +13,7 @@ pacs-conditioned:
 	$(PYTHON) scripts/build_pacs/build_conditioned_pacs.py --num $(NUM) --seed $(SEED)
 
 check:
-	@$(PYTHON) scripts/build_pacs/check.py
+	$(PYTHON) scripts/check.py
 
 clean:
 	rm -rf environment/pacs/clean-pacs environment/pacs/conditioned-pacs

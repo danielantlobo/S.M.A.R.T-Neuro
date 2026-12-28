@@ -3,16 +3,16 @@ PACS server
 """
 from mcp.server import MCPServer
 import unicodedata
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 
 mcp = MCPServer("pacs")
 
 """
 Constants
 """
-PATIENTS = [
-    {"id": "11111111", "name": "SILVA COSTA^JOAO"},
-    {"id": "22222222", "name": "SANTOS LOPES^MARIA"},
-]
+DB_FILE = Path(__file__).resolve().parent / "clean-pacs" / "pacs.db"
 
 """
 Helpers
@@ -24,6 +24,12 @@ def namesInName(text: str) -> list[str]:
     letters = [c for c in letters if unicodedata.category(c) != "Mn"]
     return "".join(letters).split() # ["SILVA", "COSTA", "JOAO"]
 
+def connect() -> sqlite3.Connection:
+    """Open the PACS database, read-only."""
+    db = sqlite3.connect(f"{DB_FILE.as_uri()}?mode=ro", uri=True)
+    db.row_factory = sqlite3.Row
+    return db
+
 """
 Tools
 """
@@ -31,7 +37,10 @@ Tools
 def search_patients(name: str) -> list[dict[str, str]]:
     """Search for patients in the PACS by name."""
     names = namesInName(name)
-    return [p for p in PATIENTS if all(n in namesInName(p["name"]) for n in names)]
+    with closing(connect()) as db:
+        rows = db.execute("SELECT id, name, bd, sex FROM patients").fetchall()
+    patients = [dict(row) for row in rows]
+    return [p for p in patients if all(n in namesInName(p["name"]) for n in names)]
 
 if __name__ == "__main__":
     mcp.run(transport="stdio")

@@ -18,10 +18,10 @@ CREATE TABLE patients(
 
 CREATE TABLE studies(
     uid TEXT PRIMARY KEY, -- (0020,000D)
+    -- accession_number
     patient_id TEXT NOT NULL REFERENCES patients(id),
     date TEXT NOT NULL, -- (0008,0020) YYYYMMDD
     description TEXT NOT NULL -- (0008,1030) Free text set by the hospital
-    -- accession_number ...
 );
 
 CREATE TABLE series(
@@ -34,5 +34,3 @@ CREATE TABLE series(
     source_uid TEXT REFERENCES series(uid), -- only for derived images
     path TEXT NOT NULL UNIQUE
 );
-
-

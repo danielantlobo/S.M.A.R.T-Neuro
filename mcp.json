@@ -1,0 +1,11 @@
+{
+    "mcpServers": {
+        "pacs": {
+            "command": "uv",
+            "args": [
+                "run",
+                "environment/pacs/pacs_server.py"
+            ]
+        }
+    }
+}

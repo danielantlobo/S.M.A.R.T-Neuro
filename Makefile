@@ -2,7 +2,7 @@ NUM    ?= 91
 SEED   ?= 2026
 PYTHON ?= .venv/bin/python3
 
-.PHONY: environment pacs-clean pacs-conditioned check clean
+.PHONY: environment pacs-clean pacs-conditioned check clean inspect
 
 environment: pacs-clean pacs-conditioned
 
@@ -14,6 +14,9 @@ pacs-conditioned:
 
 check:
 	$(PYTHON) scripts/check.py
+
+inspect:
+	npx @modelcontextprotocol/inspector --config mcp.json
 
 clean:
 	rm -rf environment/pacs/clean-pacs environment/pacs/conditioned-pacs

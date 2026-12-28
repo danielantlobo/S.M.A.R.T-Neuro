@@ -18,7 +18,7 @@ CREATE TABLE patients(
 
 CREATE TABLE studies(
     uid TEXT PRIMARY KEY, -- (0020,000D)
-    -- accession_number
+    accession_number TEXT NOT NULL UNIQUE, -- (0008,0050) short exam number, shared with the RIS
     patient_id TEXT NOT NULL REFERENCES patients(id),
     date TEXT NOT NULL, -- (0008,0020) YYYYMMDD
     description TEXT NOT NULL -- (0008,1030) Free text set by the hospital

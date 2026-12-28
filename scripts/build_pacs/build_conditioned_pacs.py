@@ -263,8 +263,13 @@ def other_studies(pid: str, patients: list[Patient], studies: list[Study], serie
     added = {}
     for (description, modality, series_descriptions), day in exams:
         string = f"{seed}|{pid}|other|{description}"
+        uid = f"2.25.{uuid.uuid5(UID_NAMESPACE, string).int}"
+        number = int(uid.removeprefix("2.25."))
+        accession_number = f"A{number % 100_000_000:08d}"
+
         study = Study(
-            id=f"2.25.{uuid.uuid5(UID_NAMESPACE, string).int}",
+            id=uid,
+            accession_number=accession_number,
             pid=pid,
             date=day.strftime("%Y%m%d"),
             description=description,
@@ -302,7 +307,7 @@ def ground_truth(name: str, seed: int, patients: list[Patient], studies: list[St
         "seed": seed,
         "patients": {p.id: {"lumiere_patient": p.folder.name} for p in patients},
         "studies": {
-            s.id: {"lumiere_patient": s.folder.parent.name, "timepoint": s.folder.name}
+            s.id: {"accession_number": s.accession_number, "lumiere_patient": s.folder.parent.name, "timepoint": s.folder.name}
             for s in studies
         },
         "series": {

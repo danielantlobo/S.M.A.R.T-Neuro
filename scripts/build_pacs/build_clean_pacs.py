@@ -53,10 +53,10 @@ class Patient:
 @dataclass
 class Study:
     id: str
+    accession_number: str
     pid: str # parent id
     date: str
     description: str
-    # accession: str
     folder: Path
 
 @dataclass
@@ -156,6 +156,9 @@ def create_studies(patients: list[Patient], seed: int) -> list[Study]:
             string = f"{seed}|{patient.folder.name}|{folder.name}"
             uid = f"2.25.{uuid.uuid5(UID_NAMESPACE, string).int}"
 
+            number = int(uid.removeprefix("2.25."))
+            accession_number = f"A{number % 100_000_000:08d}"
+
             match = pattern.match(folder.name)
             if match is None:
                 print(f"WARNING: skipping unexpected folder {folder}")
@@ -172,6 +175,7 @@ def create_studies(patients: list[Patient], seed: int) -> list[Study]:
 
             study = Study(
                 id=uid,
+                accession_number=accession_number,
                 pid=patient.id,
                 date=date.strftime("%Y%m%d"),
                 description= "RM CRANIO-ENCEFALICA C/ CONTRASTE",
@@ -225,9 +229,9 @@ def insert_patients(connection: sqlite3.Connection, patients: list[Patient]) -> 
 
 def insert_studies(connection: sqlite3.Connection, studies: list[Study]) -> None:
     connection.executemany(
-        "INSERT INTO studies (uid, patient_id, date, description) "
-        "VALUES (?, ?, ?, ?)",
-        [(s.id, s.pid, s.date, s.description) for s in studies],
+        "INSERT INTO studies (uid, accession_number, patient_id, date, description) "
+        "VALUES (?, ?, ?, ?, ?)",
+        [(s.id, s.accession_number, s.pid, s.date, s.description) for s in studies],
     )
 
 def insert_series(connection: sqlite3.Connection, serieL: list[Series], pacs: Path) -> None:
@@ -253,7 +257,7 @@ def ground_truth(name: str, seed: int, patients: list[Patient], studies: list[St
         "seed": seed,
         "patients": {p.id: {"lumiere_patient": p.folder.name} for p in patients},
         "studies": {
-            s.id: {"lumiere_patient": s.folder.parent.name, "timepoint": s.folder.name}
+            s.id: {"accession_number": s.accession_number, "lumiere_patient": s.folder.parent.name, "timepoint": s.folder.name}
             for s in studies
         },
         "series": {

@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from typing import Annotated
 import unicodedata
 import sqlite3
+import argparse
 from contextlib import closing
 from pathlib import Path
 
@@ -16,7 +17,8 @@ mcp = MCPServer("pacs")
 """
 Constants
 """
-DB_FILE = Path(__file__).resolve().parent / "clean-pacs" / "pacs.db"
+DEFAULT_PACS = Path(__file__).resolve().parent / "clean-pacs"
+DB_FILE = DEFAULT_PACS / "pacs.db"
 
 READ_ONLY = ToolAnnotations(
     read_only_hint=True,
@@ -26,12 +28,12 @@ READ_ONLY = ToolAnnotations(
 )
 
 """
-Data structures
+Models
 """
 class Patient(BaseModel):
     """One patient in the PACS."""
 
-    id: str = Field(description="Hospital record number, 8 digits")
+    id: str = Field(description="ID of the patient")
     name: str = Field(description="Full name, as SURNAMES^GIVEN")
     birth_date: str = Field(description="Date of birth, as YYYYMMDD")
     sex: str = Field(description="Sex: M (male), F (female) or O (other)")
@@ -39,11 +41,22 @@ class Patient(BaseModel):
 class Study(BaseModel):
     """One study (imaging exam) of a patient."""
 
-    accession_number: str = Field(description="Unique identifier of the study")
-    patient_id: str = Field(description="Hospital record number of the patient, 8 digits")
+    uid: str = Field(description="Unique identifier (UID) of the study")
+    accession_number: str = Field(description="Accession number of the exam, shared with the RIS")
+    patient_id: str = Field(description="ID of the patient")
     date: str = Field(description="Date of the exam, as YYYYMMDD")
     description: str = Field(description="Name of the exam, free text set by the hospital")
 
+class Series(BaseModel):
+    """One series (set of images) of a study."""
+
+    uid: str = Field(description="Unique identifier (UID) of the series")
+    study_uid: str = Field(description="UID of the study it belongs to")
+    number: int = Field(description="Position of the series in the exam")
+    description: str = Field(description="Name the scanner gave the series, free text")
+    modality: str = Field(description="Type of equipment, e.g. MR or CT")
+    type: str = Field(description="ORIGINAL (from the scanner) or DERIVED (made from another series)")
+    source_uid: str | None = Field(description="UID of the series it was made from, only if DERIVED")
 
 """
 Helpers
@@ -86,11 +99,11 @@ def search_patients(
 
 @mcp.tool(title="Search Studies", annotations=READ_ONLY)
 def search_studies(
-    patient_id: Annotated[str, Field(description="Hospital record number, 8 digits, from search_patients")],
+    patient_id: Annotated[str, Field(description="ID of the patient, e.g. '48201937', from search_patients")],
 ) -> list[Study]:
     """List a patient's studies (imaging exams), from newest to oldest.
 
-    Returns each study's accession_number, patient_id, date (YYYYMMDD) and description.
+    Returns each study's uid, accession_number, patient_id, date (YYYYMMDD) and description.
     An empty list means that the patient has no studies.
     """
     with closing(connect()) as db:
@@ -98,26 +111,54 @@ def search_studies(
         if patient is None:
             raise ToolError(f"No patient has the id '{patient_id}'. Use search_patients to find the right id.")
         study_rows = db.execute(
-            "SELECT accession_number, patient_id, date, description FROM studies "
-            "WHERE patient_id = ? ORDER BY date DESC, accession_number",
+            "SELECT uid, accession_number, patient_id, date, description FROM studies "
+            "WHERE patient_id = ? ORDER BY date DESC, uid",
             (patient_id,),
         ).fetchall()
 
     return [Study(**row) for row in study_rows]
 
         
-# TODO: search_series
-#@mcp.tool(title="...", annotations=READ_ONLY)
-#def search_series() -> list[Series]:
-#    ...
+@mcp.tool(title="Search Series", annotations=READ_ONLY)
+def search_series(
+    study_uid: Annotated[str, Field(description="UID of the study, copied exactly from search_studies")]
+) -> list[Series]:
+    """List a study's series (the image sets acquired in the exam), in order of series number.
 
-# TODO: retrieve_series
-#@mcp.tool(title="...", annotations=READ_ONLY)
-#def retrieve_series():
-#    ...
+    Returns each series' uid, study_uid, number, description, modality, type
+    (ORIGINAL if it came from the scanner, DERIVED if it was made from another series)
+    and source_uid (the series it was made from, only if DERIVED). 
+    An empty list means that the study has no series.
+    """
+    with closing(connect()) as db:
+        study = db.execute("SELECT uid FROM studies WHERE uid = ?", (study_uid,)).fetchone()
+        if study is None:
+            raise ToolError(f"No study has the uid '{study_uid}'. Use search_studies to find the right uid.")
+        series_rows = db.execute(
+            "SELECT uid, study_uid, number, description, modality, type, source_uid FROM series "
+            "WHERE study_uid = ? ORDER BY number",
+            (study_uid,),
+        ).fetchall()
+
+    return [Series(**row) for row in series_rows]
+
 
 # TODO: STORE DERIVED TOOL
 
-if __name__ == "__main__":
+def main() -> None:
+    global DB_FILE
+
+    parser = argparse.ArgumentParser(description="Serve a PACS over MCP.")
+    parser.add_argument("pacs", type=Path, nargs="?", default=DEFAULT_PACS,
+                        help="folder of the PACS to serve (default: clean-pacs)")
+    args = parser.parse_args()
+
+    DB_FILE = args.pacs.resolve() / "pacs.db"
+    if not DB_FILE.is_file():
+        parser.error(f"there is no PACS at {args.pacs}")
+
     mcp.run(transport="stdio")
+
+if __name__ == "__main__":
+    main()
 

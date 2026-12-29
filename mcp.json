@@ -6,6 +6,14 @@
                 "run",
                 "environment/pacs/pacs_server.py"
             ]
+        },
+        "pacs-conditioned": {
+            "command": "uv",
+            "args": [
+                "run",
+                "environment/pacs/pacs_server.py",
+                "environment/pacs/conditioned-pacs"
+            ]
         }
     }
 }

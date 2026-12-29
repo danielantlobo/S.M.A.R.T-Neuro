@@ -33,6 +33,8 @@ GIVEN_NAMES = {
 SURNAMES = ["SILVA", "SANTOS", "FERREIRA", "PEREIRA", "OLIVEIRA", "COSTA", "RODRIGUES",
             "MARTINS", "SOUSA", "FERNANDES", "GONCALVES", "GOMES", "LOPES", "MARQUES", "ALVES"]
 
+SEQUENCES = ["CT1", "FLAIR", "T1", "T2"]
+
 DEFAULT_SEED = 2026
 DEFAULT_NUM = 10
 
@@ -71,6 +73,9 @@ class Series:
     file: Path
     sequence: str
 
+"""
+FUNCTIONS
+"""
 def create_patients(num: int, seed: int) -> list[Patient]:
     imaging_dir = REPO_ROOT / "data" / "lumiere" / "Imaging"
     demographics_f = REPO_ROOT / "data" / "lumiere" / "LUMIERE-Demographics_Pathology.csv"
@@ -81,6 +86,7 @@ def create_patients(num: int, seed: int) -> list[Patient]:
 
     demographics = {}
 
+    # Reading demographics
     with open(demographics_f, 'r', newline='', encoding='utf-8') as f:
         reader = csv.DictReader(f)
 
@@ -163,7 +169,7 @@ def create_studies(patients: list[Patient], seed: int) -> list[Study]:
             if match is None:
                 print(f"WARNING: skipping unexpected folder {folder}")
                 continue
-            if len(list(folder.glob("DeepBraTumIA-segmentation/atlas/skull_strip/*_skull_strip.nii.gz"))) != 4:
+            if not all((folder / f"{sequence}.nii.gz").is_file() for sequence in SEQUENCES):
                 print(f"WARNING: skipping incomplete study {folder}")
                 continue
 
@@ -197,10 +203,9 @@ def create_series(studies: list[Study], seed: int) -> list[Series]:
 
     for study in studies:
         patient = study.folder.parent.name
-        folder = study.folder / "DeepBraTumIA-segmentation/atlas/skull_strip"
 
-        for file in sorted(folder.glob("*_skull_strip.nii.gz")):
-            sequence = file.name.removesuffix("_skull_strip.nii.gz").upper()
+        for sequence in SEQUENCES:
+            file = study.folder / f"{sequence}.nii.gz"
             number, description = protocol[sequence]
             string = f"{seed}|{patient}|{study.folder.name}|{sequence}"
             uid = f"2.25.{uuid.uuid5(UID_NAMESPACE, string).int}"

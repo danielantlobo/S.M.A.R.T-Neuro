@@ -26,7 +26,6 @@ CONDITIONED_PACS_ROOT = REPO_ROOT / "environment" / "pacs" / "conditioned-pacs"
 
 CONDITIONS = [
     "missing_sequence",
-    "missing_study",
     "non_standard_naming",
     "repeated_series",
     "similar_names",
@@ -103,30 +102,6 @@ def missing_sequence(pid: str, studies: list[Study], series: list[Series], rng: 
         "removed_sequence": removed.sequence,
     }
 
-
-def missing_study(pid: str, studies: list[Study], series: list[Series], rng: random.Random) -> dict | None:
-    """
-    Removes one study, and all its series. Never the patient's first or last one
-    """
-    own = sorted((s for s in studies if s.pid == pid), key=lambda s: s.date)
-    if len(own) < 3:
-        print(f"WARNING: {pid} has only {len(own)} studies, missing_study not applied")
-        return None
-
-    removed = rng.choice(own[1:-1])
-    removed_series = [s.id for s in series if s.pid == removed.id]
-
-    studies.remove(removed)
-    series[:] = [s for s in series if s.pid != removed.id]
-
-    return {
-        "patient": pid,
-        "condition": "missing_study",
-        "removed_study": removed.id,
-        "removed_date": removed.date,
-        "removed_timepoint": removed.folder.name,
-        "removed_series": removed_series,
-    }
 
 def non_standard_naming(pid: str, studies: list[Study], series: list[Series], rng: random.Random) -> dict:
     """
@@ -364,8 +339,6 @@ def pacs(num: int, seed: int) -> None:
 
         if condition == "missing_sequence":
             label = missing_sequence(pid, studies, series, rng)
-        elif condition == "missing_study":
-            label = missing_study(pid, studies, series, rng)
         elif condition == "non_standard_naming":
             label = non_standard_naming(pid, studies, series, rng)
         elif condition == "repeated_series":

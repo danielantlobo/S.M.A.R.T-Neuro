@@ -1,6 +1,6 @@
 {
     "mcpServers": {
-        "pacs": {
+        "pacs-clean": {
             "command": "uv",
             "args": [
                 "run",
@@ -12,7 +12,7 @@
             "args": [
                 "run",
                 "environment/pacs/pacs_server.py",
-                "environment/pacs/conditioned-pacs"
+                "--cond"
             ]
         }
     }

@@ -14,9 +14,10 @@ async def main() -> None:
     server = StdioServerParameters(command=sys.executable, args=[str(PACS_SERVER)])
 
     async with Client(server) as client:
-        result = await client.list_tools()
-        for tool in result.tools:
-            print(tool.name)
+        result = await client.call_tool("search_patients", {"name": "Silva"})
+        print("is_error:", result.is_error)
+        print("content:", result.content)
+        print("structured:", result.structured_content)
 
 if __name__ == "__main__":
     asyncio.run(main())

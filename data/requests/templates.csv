@@ -1,0 +1,28 @@
+id,group,request,request-set,tool-calls,batch-sizes,expected
+001001,list_studies,Que RMs temos do paciente <patient-id>?,clean,search_studies,,mri_dates
+001002,list_studies,Que ressonâncias temos do paciente <patient-id>?,clean,search_studies,,mri_dates
+001003,list_studies,Que RMs temos <do> <patient-name>?,clean,search_patients > search_studies,,mri_dates
+001004,list_studies,Que ressonâncias temos <do> <patient-name>?,clean,search_patients > search_studies,,mri_dates
+001005,list_studies,Que RMs temos dos pacientes <patient-ids>?,clean,search_studies,2 3 4 5,mri_dates
+001006,list_studies,Mostra-me o histórico de imagem do paciente <patient-id>.,clean,search_studies,,exam_dates
+001007,list_studies,Mostra-me o histórico de imagem <do> <patient-name>.,clean,search_patients > search_studies,,exam_dates
+001008,list_studies,Mostra-me o histórico de imagem dos pacientes <patient-ids>.,clean,search_studies,2 3 4 5,exam_dates
+001009,list_studies,Quantos exames tem o paciente <patient-id>?,clean,search_studies,,exam_count
+001010,list_studies,Quantos exames tem <o> <patient-name>?,clean,search_patients > search_studies,,exam_count
+001011,list_studies,Quantos exames tem cada um dos pacientes <patient-ids>?,clean,search_studies,2 3 4 5,exam_count
+001012,list_studies,Quando foi a última RM do paciente <patient-id>?,clean,search_studies,,latest_mri_date
+001013,list_studies,Quando foi a última ressonância do paciente <patient-id>?,clean,search_studies,,latest_mri_date
+001014,list_studies,Quando foi a última RM <do> <patient-name>?,clean,search_patients > search_studies,,latest_mri_date
+001015,list_studies,Quando foi a última ressonância <do> <patient-name>?,clean,search_patients > search_studies,,latest_mri_date
+001016,list_studies,Quando foi a última RM de cada um dos pacientes <patient-ids>?,clean,search_studies,2 3 4 5,latest_mri_date
+001017,list_studies,Quando foi a primeira RM do paciente <patient-id>?,clean,search_studies,,first_mri_date
+001018,list_studies,Quando foi a primeira ressonância do paciente <patient-id>?,clean,search_studies,,first_mri_date
+001019,list_studies,Quando foi a primeira RM <do> <patient-name>?,clean,search_patients > search_studies,,first_mri_date
+001020,list_studies,Quando foi a primeira ressonância <do> <patient-name>?,clean,search_patients > search_studies,,first_mri_date
+001021,list_studies,Quando foi a primeira RM de cada um dos pacientes <patient-ids>?,clean,search_studies,2 3 4 5,first_mri_date
+001022,list_studies,Que exames fez o paciente <patient-id> entre <date-1> e <date-2>?,clean,search_studies,,exam_dates_between
+001023,list_studies,Que exames fez <o> <patient-name> entre <date-1> e <date-2>?,clean,search_patients > search_studies,,exam_dates_between
+001024,list_studies,Que exames fizeram os pacientes <patient-ids> entre <date-1> e <date-2>?,clean,search_studies,2 3 4 5,exam_dates_between
+001025,list_studies,Que exames fez o paciente <patient-id> nos últimos seis meses?,clean,search_studies,,exam_dates_last_6_months
+001026,list_studies,Que exames fez <o> <patient-name> nos últimos seis meses?,clean,search_patients > search_studies,,exam_dates_last_6_months
+001027,list_studies,Que exames fizeram os pacientes <patient-ids> nos últimos seis meses?,clean,search_studies,2 3 4 5,exam_dates_last_6_months

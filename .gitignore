@@ -2,6 +2,7 @@
 
 /data/*
 !/data/README.md
+!/data/requests/
 
 /environment/pacs/clean-pacs/*
 !/environment/pacs/clean-pacs/.marker
